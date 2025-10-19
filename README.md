@@ -1,97 +1,122 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# 叮咚AI记账
 
-# Getting Started
+一个智能记账应用，帮助用户轻松管理个人财务，实现智能记账和理财分析。
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## 项目信息
 
-## Step 1: Start Metro
+- **Android包名**: ai.dingdong.leger.android
+- **iOS包名**: ai.dingdong.leger.ios
+- **应用名称**: 叮咚AI记账
+- **版本**: 1.0.0
+- **React Native版本**: 0.79.6
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## 功能特性
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+### 核心功能
 
-```sh
-# Using npm
-npm start
+- 智能记账界面
+- 收入/支出记录
+- 分类管理
+- 余额统计
+- 记账历史查看
 
-# OR using Yarn
-yarn start
+### 技术特性
+
+- React Native 0.79.6
+- TypeScript支持
+- React Navigation导航
+- 响应式设计
+- 模块化架构
+
+## 项目结构
+
+```
+src/
+├── components/          # 通用组件
+├── screens/            # 页面组件
+│   ├── MainHome/       # 主页面
+│   ├── Ledger/         # 记账页面
+│   └── Settings/       # 设置页面
+├── navigation/         # 导航配置
+├── utils/             # 工具函数
+├── types/             # 类型定义
+├── constants/         # 常量定义
+└── store/             # 状态管理
 ```
 
-## Step 2: Build and run your app
+## 安装和运行
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+### 安装依赖
 
-### Android
-
-```sh
-# Using npm
-npm run android
-
-# OR using Yarn
-yarn android
+```bash
+npm install
 ```
 
-### iOS
+### iOS运行
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
+```bash
+cd ios && pod install && cd ..
 npm run ios
-
-# OR using Yarn
-yarn ios
 ```
 
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
+### Android运行
 
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
+```bash
+npm run android
+```
 
-## Step 3: Modify your app
+## 主要页面
 
-Now that you have successfully run the app, let's make changes!
+### 主页面 (MainHome)
 
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
+- 应用欢迎界面
+- 导航到记账页面和设置页面
+- 显示应用介绍
 
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
+### 记账页面 (Ledger)
 
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
+- 智能记账界面
+- 收入/支出记录
+- 分类管理（餐饮、交通、购物等）
+- 余额统计和显示
+- 记账历史查看
 
-## Congratulations! :tada:
+### 设置页面 (Settings)
 
-You've successfully run and modified your React Native App. :partying_face:
+- 记账设置（通知、提醒）
+- 应用信息
+- 数据管理
 
-### Now what?
+## 应用特色
 
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
+### 智能记账
 
-# Troubleshooting
+- 简单易用的记账界面
+- 多种分类支持
+- 实时余额计算
+- 记账历史管理
 
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
+### 用户体验
 
-# Learn More
+- 现代化UI设计
+- 响应式布局
+- 流畅的交互体验
+- 直观的数据展示
 
-To learn more about React Native, take a look at the following resources:
+## 开发说明
 
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+这个项目主要用于：
+
+1. 展示React Native记账应用的核心架构
+2. 作为个人财务管理应用的起点
+3. 演示基础记账功能实现
+4. 学习和参考用途
+
+## 技术栈
+
+- React Native 0.79.6
+- TypeScript
+- React Navigation
+- React Native Gesture Handler
+- React Native Reanimated
+- React Native Safe Area Context

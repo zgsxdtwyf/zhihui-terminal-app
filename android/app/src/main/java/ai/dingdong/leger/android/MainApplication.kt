@@ -1,4 +1,4 @@
-package com.aiteachingworddemo
+package ai.dingdong.leger.android
 
 import android.app.Application
 import com.facebook.react.PackageList
@@ -42,3 +42,4 @@ class MainApplication : Application(), ReactApplication {
     }
   }
 }
+
