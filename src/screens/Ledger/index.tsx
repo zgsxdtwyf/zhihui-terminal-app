@@ -199,7 +199,7 @@ const Ledger = () => {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <Text style={styles.backButton}>← 返回</Text>
         </TouchableOpacity>
-        <Text style={styles.title}>叮咚AI记账</Text>
+        <Text style={styles.title}>智慧终端</Text>
         <View style={styles.placeholder} />
       </View>
 

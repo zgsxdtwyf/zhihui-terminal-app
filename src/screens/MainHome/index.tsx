@@ -1,44 +1,222 @@
-import React from 'react';
+import React, {useState, useEffect, useCallback} from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
+  ScrollView,
   SafeAreaView,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 import {useNavigation} from '@react-navigation/native';
-import {NativeStackNavigationProp} from '@react-navigation/native-stack';
-import {TRootStackParamList} from '../../navigation/AppNavigator';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
+import {UserService, UserInfo} from '../../services/UserService';
+import {AnnouncementService, NoticeItem} from '../../services/AnnouncementService';
 
-type NavigationProp = NativeStackNavigationProp<TRootStackParamList>;
+// 公告列表组件
+const AnnouncementList = () => {
+  const navigation = useNavigation<any>();
+  const [notices, setNotices] = useState<NoticeItem[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const fetchNotices = useCallback(async () => {
+    try {
+      setLoading(true);
+      const response = await AnnouncementService.getAnnouncementList({
+        pageNum: 1,
+        pageSize: 5, // 首页只显示5条
+      });
+      if (response.code === 200) {
+        setNotices(response.rows || []);
+      }
+    } catch (error) {
+      console.error('获取公告列表失败:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchNotices();
+  }, [fetchNotices]);
+
+  // 格式化日期时间
+  const formatDateTime = (dateTimeStr: string): string => {
+    if (!dateTimeStr) {
+      return '-';
+    }
+    try {
+      const [datePart, timePart] = dateTimeStr.split(' ');
+      if (!datePart) {
+        return '-';
+      }
+      const [year, month, day] = datePart.split('-');
+      if (!year || !month || !day) {
+        return dateTimeStr;
+      }
+      const dayNum = parseInt(day, 10);
+      const timeStr = timePart ? timePart.substring(0, 5) : '';
+      return `${year}/${month}/${dayNum}${timeStr ? ' ' + timeStr : ''}`;
+    } catch (e) {
+      return dateTimeStr;
+    }
+  };
+
+  const handleNoticePress = (item: NoticeItem) => {
+    navigation.navigate('AnnouncementDetail', {
+      noticeId: item.noticeId,
+    });
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.noticeLoadingContainer}>
+        <ActivityIndicator size="small" color="#165DFF" />
+      </View>
+    );
+  }
+
+  if (notices.length === 0) {
+    return (
+      <View style={styles.noticeEmptyContainer}>
+        <Text style={styles.noticeEmptyText}>暂无公告</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View>
+      {notices.map((item, index) => (
+        <TouchableOpacity
+          key={item.noticeId}
+          style={[styles.noticeItem, index < notices.length - 1 && styles.noticeItemBorder]}
+          onPress={() => handleNoticePress(item)}
+          activeOpacity={0.7}>
+          <View style={styles.noticeItemContent}>
+            <Text style={styles.noticeItemTitle} numberOfLines={1}>
+              {item.noticeTitle}
+            </Text>
+            <Text style={styles.noticeItemTime}>{formatDateTime(item.createTime)}</Text>
+          </View>
+          <Text style={styles.noticeItemArrow}>›</Text>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+};
 
 const MainHome = () => {
-  const navigation = useNavigation<NavigationProp>();
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+
+  useEffect(() => {
+    loadUserInfo();
+  }, []);
+
+  const loadUserInfo = async () => {
+    try {
+      const info = await UserService.getCurrentUser();
+      setUserInfo(info);
+    } catch (error) {
+      console.error('加载用户信息失败:', error);
+    }
+  };
+
+  // 获取用户名
+  const getUserName = () => {
+    return userInfo?.name || userInfo?.username || '用户';
+  };
+
+  // 获取头像文字（取用户名首字符）
+  const getAvatarText = () => {
+    const name = getUserName();
+    if (!name) {
+      return '用';
+    }
+    // 如果是中文，取第一个字符；如果是英文，取第一个字母并转大写
+    return name.charAt(0).toUpperCase();
+  };
+
+  const menuItems = [
+    {
+      title: '个人设备',
+      icon: '📱',
+      route: 'Terminal',
+      hasArrow: true, // 第一个卡片有箭头
+    },
+    {
+      title: '终端设备',
+      icon: '🔧',
+      route: 'AvailableTerminal',
+      hasArrow: true,
+    },
+    {
+      title: '数据查询',
+      icon: '📊',
+      route: 'Data',
+    },
+    {
+      title: '扫码出入库',
+      icon: '📷',
+      route: 'StockDetail',
+    },
+    // {
+    //   title: '设备详情',
+    //   icon: '🖥️',
+    //   route: 'DeviceDetail',
+    // },
+  ];
 
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
-      <View style={styles.content}>
-        <Text style={styles.title}>叮咚AI记账</Text>
-        <Text style={styles.subtitle}>智能记账，轻松理财</Text>
-
-        <View style={styles.buttonContainer}>
-          <TouchableOpacity
-            style={styles.button}
-            onPress={() => navigation.navigate('Ledger')}>
-            <Text style={styles.buttonText}>开始记账</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.button, styles.secondaryButton]}
-            onPress={() => navigation.navigate('Settings')}>
-            <Text style={[styles.buttonText, styles.secondaryButtonText]}>
-              设置
-            </Text>
-          </TouchableOpacity>
+      <StatusBar barStyle="dark-content" backgroundColor="#fff" />
+      {/* Header */}
+      <View style={[styles.header, {paddingTop: insets.top}]}>
+        <Text style={styles.headerTitle}>智慧终端</Text>
+        <View style={styles.userInfo}>
+          <Text style={styles.userName}>{getUserName()}</Text>
+          <View style={styles.userAvatar}>
+            <Text style={styles.userAvatarText}>{getAvatarText()}</Text>
+          </View>
         </View>
       </View>
+
+      <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Grid Menu */}
+        <View style={styles.grid}>
+          {menuItems.map((item, index) => (
+            <TouchableOpacity
+              key={index}
+              style={styles.card}
+              activeOpacity={0.8}
+              onPress={() => item.route && navigation.navigate(item.route)}>
+              {item.hasArrow && (
+                <View style={styles.cardArrow}>
+                  <Text style={styles.arrowIcon}>↗</Text>
+                </View>
+              )}
+              <View style={styles.iconContainer}>
+                <Text style={styles.iconEmoji}>{item.icon}</Text>
+              </View>
+              <Text style={styles.cardTitle}>{item.title}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* System Notice */}
+        <TouchableOpacity
+          style={styles.noticeContainer}
+          onPress={() => navigation.navigate('Announcement')}
+          activeOpacity={0.8}>
+          <View style={styles.noticeHeader}>
+            <Text style={styles.noticeTitle}>系统公告</Text>
+            <Text style={styles.moreText}>更多 ›</Text>
+          </View>
+          <AnnouncementList />
+        </TouchableOpacity>
+      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -46,51 +224,173 @@ const MainHome = () => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#F7F8FA',
+  },
+  header: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    backgroundColor: '#fff',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F2F3F5',
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#1D2129',
+  },
+  userInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  userName: {
+    fontSize: 15,
+    color: '#1D2129',
+    fontWeight: '500',
+    marginRight: 8,
+  },
+  userAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#165DFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#165DFF',
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  userAvatarText: {
+    fontSize: 18,
+    color: '#fff',
   },
   content: {
     flex: 1,
+    padding: 16,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    marginBottom:-10,
+  },
+  card: {
+    width: '48%',
+    aspectRatio: 1,
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 16,
+    padding: 20,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  cardArrow: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 24,
+    height: 24,
     alignItems: 'center',
-    paddingHorizontal: 20,
+    justifyContent: 'center',
   },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#613EEA',
-    marginBottom: 10,
-    textAlign: 'center',
-  },
-  subtitle: {
+  arrowIcon: {
     fontSize: 16,
-    color: '#666666',
-    marginBottom: 40,
-    textAlign: 'center',
-  },
-  buttonContainer: {
-    width: '100%',
-    maxWidth: 300,
-  },
-  button: {
-    backgroundColor: '#613EEA',
-    paddingVertical: 15,
-    paddingHorizontal: 30,
-    borderRadius: 25,
-    marginBottom: 15,
-    alignItems: 'center',
-  },
-  secondaryButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 2,
-    borderColor: '#613EEA',
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
+    color: '#165DFF',
     fontWeight: '600',
   },
-  secondaryButtonText: {
-    color: '#613EEA',
+  iconContainer: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: '#E8F3FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+  iconEmoji: {
+    fontSize: 32,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#1D2129',
+    textAlign: 'center',
+  },
+  noticeContainer: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 16,
+    marginBottom: 16,
+    shadowColor: '#000',
+    shadowOffset: {width: 0, height: 1},
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  noticeHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  noticeTitle: {
+    fontSize: 17,
+    fontWeight: '600',
+    color: '#1D2129',
+  },
+  moreText: {
+    fontSize: 14,
+    color: '#86909C',
+  },
+  noticeLoadingContainer: {
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  noticeEmptyContainer: {
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  noticeEmptyText: {
+    fontSize: 14,
+    color: '#86909C',
+  },
+  noticeItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  noticeItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F2F3F5',
+  },
+  noticeItemContent: {
+    flex: 1,
+  },
+  noticeItemTitle: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#1D2129',
+    marginBottom: 4,
+  },
+  noticeItemTime: {
+    fontSize: 13,
+    color: '#86909C',
+  },
+  noticeItemArrow: {
+    fontSize: 20,
+    color: '#86909C',
+    marginLeft: 12,
   },
 });
 
