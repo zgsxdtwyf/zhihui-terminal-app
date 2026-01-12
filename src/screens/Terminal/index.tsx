@@ -151,24 +151,24 @@ const TerminalScreen = () => {
           <TouchableOpacity
             style={[styles.actionButton, styles.operateButton, styles.actionButtonSpacing]}
             onPress={handleOperate}>
-            <Text style={styles.operateButtonText}>操作</Text>
+            <Text style={styles.operateButtonText}>操控</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.actionButton, styles.printButton, styles.actionButtonSpacing]}
+            style={[styles.actionButton, styles.removeButton, styles.actionButtonSpacing]}
+            onPress={() => handleReturnDevice(item)}
+            disabled={returning === item.id}>
+            <Text style={styles.removeButtonText}>
+              {returning === item.id ? '归还中...' : '归还'}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.actionButton, styles.printButton]}
             onPress={() => {
               navigation.navigate('Data', {
                 apparatusFactoryCode: terminalNo,
               });
             }}>
             <Text style={styles.printButtonText}>查询</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.actionButton, styles.removeButton]}
-            onPress={() => handleReturnDevice(item)}
-            disabled={returning === item.id}>
-            <Text style={styles.removeButtonText}>
-              {returning === item.id ? '归还中...' : '归还'}
-            </Text>
           </TouchableOpacity>
         </View>
       </View>

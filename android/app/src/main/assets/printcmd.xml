@@ -1,0 +1,376 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	 命令定义的一般规则是:
+	 "<>"中代表的是命令名称，函数通过这个节点查找是否与需要的命令一至
+	 1B61代表的是字节命令头，命令头包括十六进制命令和字符串命令，如果命令中没有被双引号包括，就认为是十六进制命令
+	 "DIRECTION "被双引号包围，表示用字符串
+	 "[]"代表的是命令后面跟随的参数，一个"[]"代表跟一个字节参数
+	 "[]"内容代表参数的取值范围，例如:[0,1,2]与[0,2]代表的意义相同
+	组合命令: 
+		有些命令是多个参数组成一个字节，58的倍高倍宽指令0x1d 0x21 n n的高4位是表示高度，低四位表示宽度
+		所以它的命令就是 1D21[4(4),0(4)] 其意义是一个字节包涵俩部分组成，取第一个参数的低4位左移4位，再与第二个参数的低4位左移0位或运算
+	 关于默认值：一般情况下认为是参数取值范围的最小值
+ -->
+<!-- 第一部分 通用打印机命令格式 -->
+<common>
+    <serial>
+        <esc>
+            <print name="MPT-II,MPT-III">
+                <barcode_2dQRCODE>1D286B03003143[1,16]1D6B61[1,17][1,4][mL,mH]</barcode_2dQRCODE>
+                <text>1B21[7(1),5(1),4(1),3(1),0(1)]</text>
+                <status>1B76</status>
+                <statusreply>00</statusreply>
+            </print>
+            <print name="RD-V2,RD-V3,RD-V8">
+                <text>1B21[3(1)]1B2E[0,1]1B55[1,8]1B56[1,8]</text>
+                <text_extra>1B21[3(1)]1B2D[0,1]1B2E[0,1]1B55[1,8]1B56[1,8]</text_extra>
+                <text_change>1B21[3(1)]1B2E[0,1]1B58[1,8][1,8]</text_change>
+                <direction>1B63[0,1]</direction>
+                <status>1B76</status>
+                <statusreply>00</statusreply>
+                <barcode_2dPDF417>1D57[1,8]1D6B61[1,20][0,3][mL,mH]</barcode_2dPDF417>
+                <barcode_2dMATRIX>1D57[1,8]1D6B61[1,20][0,3][mL,mH]</barcode_2dMATRIX>
+<!--                <barcode_2dQRCODE>1D57[1,8]1D6B97[1,20][1,4][mL,mH]</barcode_2dQRCODE>-->
+                <barcode_2dQRCODE>1D57[1,8]1D6B61[1,20][0,3][mL,mH]</barcode_2dQRCODE>
+            </print>
+            <print name="RD-TB3">
+                <status>1B213F</status>
+                <statusreply>00</statusreply>
+            </print>
+            <print name="P801">
+                <status>100401</status>
+                <statusreply>12</statusreply>
+            </print>
+            <print name="P58A">
+                <!-- 选择打印模式  宽度高度组合参数，上面有写意义下划线，倍宽1B55[1(1)]，倍高，加粗 ，小字体-->
+                <text>1B2D[0,1]1B55[1,8]1B56[1,8]</text>
+                <!-- 选择 / 取消黑白反显打印模式-->
+                <opposite>1B69[0,1]</opposite>
+                <!-- 打印一维条形码 【HRI】 【高度】 【宽度】 【条码类型】【数据长度】-->
+                <barcode_1dprint>1D48[0,3]1D68[0,255]1D77[2,6]1D6B[65,73][0,255]</barcode_1dprint>
+                <!-- 设置字符右间距-->
+                <rightpadding>1B51[0,255]</rightpadding>
+                <!-- 设置行间距为n点行 1B 31 n(0<=n<=255) -->
+                <linespace>1B31[0,255]</linespace>
+                <!--设置左边距-->
+                <leftmargin>1D6C[mL,mH]</leftmargin>
+            </print>
+            <print name="P88V">
+                <!-- 打印NV位图 -->
+                <printflsbitmap>1C70[1,5]</printflsbitmap>
+                <labelend>0C18</labelend>
+                <barcode_2dQRCODE>1D5A011B5A[0,40][0,40][1,8][mL,mH]</barcode_2dQRCODE>
+                <status>100402</status>
+                <statusreply>12</statusreply>
+            </print>
+            <print name="E487,E488">
+                <!-- 选择打印模式  宽度高度组合参数，上面有写意义下划线，倍宽1B55[1(1)]，倍高，加粗 ，小字体-->
+                <text>1B2D[0,1]1B55[1,8]1B56[1,8]</text>
+                <!-- 选择 / 取消黑白反显打印模式-->
+                <opposite>1B69[0,1]</opposite>
+                <!-- 打印一维条形码 【HRI】 【高度】 【宽度】 【条码类型】【数据长度】-->
+                <barcode_1dprint>1D48[0,3]1D68[0,255]1D77[2,6]1D6B[65,73][0,255]</barcode_1dprint>
+                <!-- 设置字符右间距-->
+                <rightpadding>1B51[0,255]</rightpadding>
+                <!-- 设置行间距为n点行 1B 31 n(0<=n<=255) -->
+                <linespace>1B31[0,255]</linespace>
+                <!--设置左边距-->
+                <leftmargin>1D6C[mL,mH]</leftmargin>
+                <direction>1B061B63[0,1][27,27][22,22]</direction>
+            </print>
+            <print name="general">
+                <id>1D284806003030[32,126][32,126][32,126][32,126]</id>
+                <rid>3722[32,126][32,126][32,126][32,126]</rid>
+                <cutpaper>1D56[65,66][0,255]</cutpaper>
+                <crlf>0A</crlf>
+                <cr>0D</cr>
+                <blackmark>0C</blackmark>
+                <printandfeed>1B4A[0,255]</printandfeed>
+                <feedlines>1B64[0,255]</feedlines>
+                <char_rotate>1c49[0,3]</char_rotate>
+                <nextlabel>1B69</nextlabel>
+                <halfcut>1B6D</halfcut>
+                <nocut>1C0C</nocut>
+                <direction>1B63[0,1]</direction>
+                <defspace>1B32</defspace>
+                <linespace>1B31[0,255]</linespace>
+                <charspace>1B20[0,255]</charspace>
+                <rightpadding>1B51[0,32]</rightpadding>
+                <text>1B21[7(1),5(1),4(1),3(1),0(1)]1C21[7(1),3(1),2(1),0(1)]</text>
+                <usercharselect>1B25[0,255]</usercharselect>
+                <userchardef>1B26[0,255][32,126][32,126]</userchardef>
+                <usercharcancel>1B3F[32,127]</usercharcancel>
+                <userchinesedef>1C32</userchinesedef>
+                <bold>1B45[0,255]</bold>
+                <dupprint>1B47[0,255]</dupprint>
+                <font>1B4D[0,1]1D21[0,255]</font>
+                <rotation>1B52[0,2]</rotation>
+                <codepage>1B74[0,255]</codepage>
+                <charsize>1D21[0,255]</charsize>
+                <opposite>1D42[0,255]</opposite>
+                <keypad>1B6335[0,255]</keypad>
+                <paperstatus>1B6333[0,255]</paperstatus>
+                <stoppaper>1B6334[0,255]</stoppaper>
+                <tab>09</tab>
+                <absoluteposition>1B24[mL,mH]</absoluteposition>
+                <tabposition>1B44</tabposition>
+                <leftpadding>1B6C[0,32]</leftpadding>
+                <horizontalprint>1B5C[mL,mH]</horizontalprint>
+                <align>1B61[0,2]</align>
+<!--                <leftmargin>1D4C[mL,mH]</leftmargin>-->
+                <printwidth>1D57[mL,mH]</printwidth>
+                <bitmapdot>1B2A[32,33][0,255][0,3]</bitmapdot>
+                <bitmapdownload>1D2A[1,255][1,48]</bitmapdownload>
+                <printdownbitmap>1D2F[0,3]</printdownbitmap>
+                <printflsbitmap>1C50[0,7]</printflsbitmap>
+                <printraster>1D7630[0,3][mL,mH][mL,mH]</printraster>
+                <status>100401100402100403100404</status>
+                <statusreply>16121212</statusreply>
+                <asb_status>1D61[0,255]</asb_status>
+                <send_status>1D72[1,50]</send_status>
+                <paper_status>1B76</paper_status>
+                <macros>1D3A</macros>
+                <exemacros>1D5E[mL,mH][0,1]</exemacros>
+                <sendrequest>1005[1,2]</sendrequest>
+                <choosedevices>1B3D[0,255]</choosedevices>
+                <init_printer>1B40</init_printer>
+                <cashdraw>1B70[0,49][0,255][0,255]</cashdraw>
+                <query_priterID>1D49[1,69]</query_priterID>
+                <moveposition>1D50[0,255][0,255]</moveposition>
+                <printtest>1D2841[2][0][0,2][1,3]</printtest>
+                <realtime>1D2844[mL,mH][20]</realtime>
+                <!--?设置ID处理响应(pL + pH × 256) = 6 (pL =6, pH = 0) 32 ≤ d ≤ 126  1D 28	 48 pL pH fn m d1 d2 d3	d4-->
+                <id_respond>1D2848[6][0][48][48]</id_respond>
+                <!--?初始化维护计数器10,21,50,70-->
+                <init_timer>1D6730[0][20,70][0]</init_timer>
+                <!--设置汉字字符模式-->
+                <chcharmode>1C21[0,255]</chcharmode>
+                <choosechchar>1C26</choosechchar>
+                <chchars_underline>1C2D[0,2]</chchars_underline>
+                <esc_chchar>1C2E</esc_chchar>
+                <chcode>1C43[0,1]</chcode>
+                <chchar_spac>1C53[mL,mH]</chchar_spac>
+                <chchar_width>1C57[0,255]</chchar_width>
+                <HRI_position>1D48[0,3]</HRI_position>
+                <HRI_font>1D66[0,1]</HRI_font>
+                <barcode_1dprint>1D48[0,2]1D68[1,127]1D77[1,4]1D6B[65,73][0,255]</barcode_1dprint>
+                <barcode_2dPDF417>1D5A001B5A[1,30][0,8][1,6][mL,mH]</barcode_2dPDF417>
+                <barcode_2dMATRIX>1D5A011B5A[0,144][8,144][1,6][mL,mH]</barcode_2dMATRIX>
+                <barcode_2dQRCODE>1D5A021B5A[0,40][76,77,81,72][1,6][mL,mH]</barcode_2dQRCODE>
+                <qrcode_position>1D6C[mL,mH][mL,mH]</qrcode_position>
+                <density>1B73[43,45][0,20]</density>
+                <paper_back>1221[mL,mH]</paper_back>
+                <driver_mode>1B3D[0,1]</driver_mode>
+                <barcode_vertical_position>1D51[mL,mH]</barcode_vertical_position>
+                <charset1>1B36</charset1>
+                <charset2>1B37</charset2>
+                <mix_print_1dbarcode>1D68[0,255]1D48[0,2]126A[0,3]126B[mL,mH][mL,mH]126E[49,73][0,255]</mix_print_1dbarcode>
+                <feedpaper>1B4A[0,255]</feedpaper>
+                <set_mix_print_text_position>1B24[mL,mH]</set_mix_print_text_position>
+                <mix_print_1d_text>1B4A[0,255]1B24[mL,mH]</mix_print_1d_text>
+                <mix_print_2dbarcode>1D6C[mL,mH][mL,mH]1D57[0,8]1D6E20[1,20][1,4]</mix_print_2dbarcode>
+                <mix_print_00>00</mix_print_00>
+                <mix_print_2d_text>1B24[mL,mH]1B57[0,8]</mix_print_2d_text>
+            </print>
+        </esc>
+    </serial>
+    <label>
+        <esc>
+            <print name="MLP58A">
+                <labelstartpage>1B531B4C1B57[mL,mH][mL,mH][mL,mH][mL,mH]</labelstartpage>
+                <labelend>0C18</labelend>
+                <text>1B21[7(1),5(1),4(1),3(1),0(1)]</text>
+                <!-- 设置绝对打印位置<absoluteposition>1B24[0,255][0,255]1D24[0,255][0,255]</absoluteposition>-->
+                <absoluteposition>1B5C[0,255][0,255]1D5C[0,255][0,255]</absoluteposition>
+                <!-- 划线 x,y,x点数，y点数-->
+                <draw_line>1B6C[mL,mH][mL,mH][mL,mH][mL,mH][0,255]</draw_line>
+                <barcode_2dQRCODE>1D286B03003143[1,8]1D286B03003145[30,33]1D286B[0,255][0,4]315030</barcode_2dQRCODE>
+            </print>
+            <print name="LP80D">
+                <!-- 绝对横向 ,纵向，文本-->
+                <text2>1B21[7(1),5(1),4(1),3(1),0(1)]1C21[7(1),3(1),2(1),0(1)]1D21[0,255]</text2>
+                <printandfeed>1B4A[0,255]</printandfeed>
+                <!-- 设置默认行高-->
+                <defspace>1B32</defspace>
+                <!-- 设置行间距为n点行 1B 33 n(0<=n<=255) -->
+                <linespace>1B33[0,255]</linespace>
+                <!-- 设置字符右间距-->
+                <rightpadding>1B20[0,255]</rightpadding>
+                <!-- 选择字符代码页-->
+                <codepage>1B74[0,255]</codepage>
+                <!-- 选择字符大小16进制66 55 放大倍数-->
+                <charsize>1D21[0,255]</charsize>
+                <!--设置相对横向打印位置-->
+                <horizontalprint>1B5C[0,255][0,255]</horizontalprint>
+                <!--页模式下设置打印区域-->
+                <labelstartpage>1B401B4C1B57[mL,mH][mL,mH][mL,mH][mL,mH]</labelstartpage>
+                <labelend>0C18</labelend>
+                <!-- 绝对 -->
+                <absoluteposition>1B24[mL,mH]1D24[mL,mH]</absoluteposition>
+                <!-- 相对 纵向的都是页模式的-->
+                <relativeposition>1B5C[mL,mH]1D5C[mL,mH]</relativeposition>
+                <direction>1B54[0,3]</direction>
+                <!-- 设置汉字字符左右间距-->
+                <direction>1C53[mL,mH]</direction>
+            </print>
+        </esc>
+        <cpcl>
+            <print name="EZ320">
+                <!--实时状态传输-->
+                <status>1B68</status>
+                <!-- 实时状态查询正确返回值 -->
+                <statusreply>10</statusreply>
+                <!--!标签 水平偏移 水平分辨率 竖直分辨率 标签高度 打印张数  标签宽度-->
+                <labelstartpage>"! %s 200 200 %s %s\rPAGE-WIDTH %s\r"</labelstartpage>
+                <labelend>"GAP-SENSE\rFORM\rPRINT\r"</labelend>
+                <!-- 选择/取消加粗模式-->
+                <bold>"SETBOLD %s\r"[0,5]</bold>
+                <!--TEXT 可简写为T 旋转  角度   字体编号 字体大小 水平开始位置 垂直位置 打印的数据-->
+                <text>"TEXT%s %s %s %s %s %s\r"</text>
+                <!--V竖直 B 类别 宽度 倍率 高度 水平 垂直 条码内容-->
+                <barcode_1dprint>"%sBARCODE %s %s %s %s %s %s %s\r"</barcode_1dprint>
+                <!--QR码 x，y，版本 1-2  放大倍数1-32 默认6 内容-->
+                <barcode_2dQRCODE>"%sBARCODE QR %s %s M %s U %s\r%s\rENDQR\r"</barcode_2dQRCODE>
+                <!--PDF码 x，y，宽，高，每行的个数，安全等级-->
+                <barcode_2dPDF417>"%sBARCODE PDF-417 %s %s XD %s YD %s C 3 S 1\r%s\rENDPDF\r"</barcode_2dPDF417>
+                <!-- 二维码DATAMATRIX x轴，y轴，条码尺寸正常，条码字符 -->
+                <barcode_2dMATRIX>"%sBARCODE MAXICODE %s %s %s\rCC %s\r\rSC %sENDMAXICODE\r"</barcode_2dMATRIX>
+                <!-- 划线 和矩形x0,y0,x1,y1,宽度-->
+                <draw_line>"LINE %s %s %s %s %s\r"</draw_line>
+                <draw_rectangle>"BOX %s %s %s %s %s\r"</draw_rectangle>
+                <opposite>"INVERSE-LINE %s %s %s %s\r" </opposite>
+                <!-- 划线 和矩形x0,y0,x1,y1,宽度-->
+                <pattern>"PATTERN %s\r" </pattern>
+                <!--x0，y0; 字体名字，宽，高，位置上下标，数据内容-->
+                <scalable>"%sCONCAT %s %s\rST %s %s %s %s %s\rENDCONCAT\r" </scalable>
+            </print>
+            <print name="MLP80A,DTP112A,LP112C">
+                <!--!标签 水平偏移 水平分辨率 竖直分辨率 标签高度 打印张数  标签宽度96  "! 0 200 200 %s 1\rPAGE-WIDTH %s\r-->
+                <labelstartpage>"! %s 200 200 %s 1\r"</labelstartpage>
+                <labelend>"PRINT\r"</labelend>
+                <labelformend>"FORM\rPRINT\r"</labelformend>
+                <!-- 选择/取消加粗模式-->
+                <bold>"SETBOLD %s\r"[0,5]</bold>
+                <!--TEXT 可简写为T 旋转  角度   字体编号 字体大小 水平开始位置 垂直位置 打印的数据-->
+                <text>"TEXT%s %s %s %s %s %s\r"</text>
+                <!--V竖直 B 类别 宽度 倍率 高度 水平 垂直 条码内容-->
+                <barcode_1dprint>"%sB %s %s %s %s %s %s %s\r"</barcode_1dprint>
+                <!--  <barcode_1dprint>"%sBARCODE %s %s %s %s %s %s %s\r"</barcode_1dprint> -->
+                <!--QR码 x，y，版本 1-2  放大倍数1-32 默认6 内容-->
+                <barcode_2dQRCODE>"%sBARCODE QR %s %s M %s U %s\r%s\rENDQR\r"</barcode_2dQRCODE>
+                <!--PDF码 x，y，宽，高，每行的个数，安全等级-->
+                <barcode_2dPDF417>"%sBARCODE PDF-417 %s %s XD %s YD %s C 3 S 1\r%s\rENDPDF\r"</barcode_2dPDF417>
+                <!-- 二维码DATAMATRIX x轴，y轴，条码尺寸正常，条码字符 -->
+                <barcode_2dMATRIX>"%sBARCODE MAXICODE %s %s %s\rCC %s\r\rSC %sENDMAXICODE\r"</barcode_2dMATRIX>
+                <!-- 划线 和矩形x0,y0,x1,y1,宽度-->
+                <draw_line>"LINE %s %s %s %s %s\r"</draw_line>
+                <draw_rectangle>"BOX %s %s %s %s %s\r"</draw_rectangle>
+                <!-- 划线 和矩形x0,y0,x1,y1,宽度<opposite>"INVERSE-LINE %s %s %s %s\r" </opposite>-->
+                <opposite>"INVERSE-TEXT %s\r" </opposite>
+                <!-- 划线 和矩形x0,y0,x1,y1,宽度-->
+                <pattern>"PATTERN %s\r" </pattern>
+                <!--x0，y0; 字体名字，宽，高，位置上下标，数据内容-->
+                <scalable>"%sCONCAT %s %s\rST %s %s %s %s %s\rENDCONCAT\r" </scalable>
+                <!--退纸 点 40点（5mm）-->
+                <prefeed>"PREFEED %s\r"</prefeed>
+                <!--进纸 点 40点（5mm） <printandfeed>feedlines-->
+                <postfeed>"POSTFEED %s\r"</postfeed>
+                <!-- 设置字符间距默认字符间距是0,最大36mm -->
+                <chchar_spac>"SETSP %s\r"</chchar_spac>
+                <!-- 下划线命令  0 取消打印下划线 	1 打印1点下划线  	2 打印2点下划线-->
+                <rowspace>"UNDERLINE-TEXT %s\r"</rowspace>
+                <align>"%s\r"</align>
+            </print>
+        </cpcl>
+        <epl>
+            <print name="GK888">
+                <!-- 设置数据位，语言，国家 -->
+                <lan>"I%s,%s,%s\r"</lan>
+                <gap>"Q%s,%s\r"</gap>
+                <labw>"q%s\r"</labw>
+                <two>"r,%s\r"</two>
+                <!-- 速度-->
+                <speed>"S %s\r"[2,4]</speed>
+                <!-- 浓度 -->
+                <density>"D %s\r"[0,15]</density>
+                <!-- 方向T/B  头/低 -->
+                <direction>"Z %s\r"</direction>
+                <backup>"J %s\r"</backup>
+                <printway>"O %s\r"</printway>
+                <reference>"R %s,%s\r"</reference>
+                <cutpaper>"f %s\r"[070~130]</cutpaper>
+                <!-- 检测打印标签直接的缝隙  <gap>"Q d%,d%\r"</gap> <labelstartpage>"Q %s,24\rq %s\rN\r"</labelstartpage>-->
+                <labelstartpage>"I8,A,001\r\rQ %s,24\rq %s\rrN\rN\r"</labelstartpage>
+                <labelend>"P1\r"</labelend>
+                <!-- 在发送打印数据之前设置打印方向、起始位置、清除之前的打印缓存 -->
+                <!--发送数据到缓存区，x轴，y轴，旋转，字体，x乘数倍宽，y倍高，反白（N/R），数据  %s,%s,%s,-->
+                <text>"A%s,%s,%s,%s,%s,%s,%s,"%s"\r"</text>
+                <!-- 打印一维条码 条码x,y,旋转, 条码窄度，条码宽度，条码高度， 可显示B/N，条码内容-->
+                <barcode_1dprint>"B%s,%s,%s,%s,%s,%s,%s,%s,"%s"\r"</barcode_1dprint>
+                <!-- 二维码 条码x,y，最大宽度，最大高度，条码内容p4~p9可省略b203,137,P,609,1205,s0,x2,y4,r90,l1,f0,o0,"1234343"-->
+                <barcode_2dPDF417>"b%s,%s,P,609,1205,s0,x2,%s,r90,l1,f0,o0,"%s"\r"</barcode_2dPDF417>
+                <!-- 二维码DATAMATRIX x轴，y轴，条码尺寸正常，条码字符 "b%s,%s,Q,%s,%s,%s,"%s"\r" -->
+                <barcode_2dMATRIX>"b%s,%s,D,%s,"%s"\r"</barcode_2dMATRIX>
+                <barcode_2dQRCODE>"b%s,%s,Q,%s,"%s"\r"</barcode_2dQRCODE>
+                <!--初始化打印机-->
+                <init_printer>"N"</init_printer>
+                <!-- 划线 x,y,x点数，y点数-->
+                <draw_line>"LE%s,%s,%s,%s\r"</draw_line>
+                <draw_rectangle>"X%s,%s,%s,%s,%s\r"</draw_rectangle>
+            </print>
+        </epl>
+        <tspl>
+            <print name="LW888,RD-TB3">
+                <labelstartpage>"SIZE %d mm,%d mm\r\n"</labelstartpage>
+                <labelend>"PRINT %d,%d\r\n"</labelend>
+                <!-- 检测打印标签直接的缝隙 -->
+                <gap>"GAP %dmm,0mm\r\n"</gap>
+                <density>"DENSITY %d\r\n"[0,15]</density>
+                <speed>"SPEED %s\r\n"</speed>
+                <!-- 在发送打印数据之前设置打印方向、起始位置、清除之前的打印缓存 -->
+                <direction>"DIRECTION %d\r\n"[0,1]</direction>
+                <reference>"REFERENCE %d,%d\r\nCLS\r\n"</reference>
+                <shift>"SHIFT %d\r\n"</shift>
+                <text>"TEXT %d, %d, "%s", %d, %d, %d, "</text>
+                <box>"BOX %d, %d, %d, %d, %d\r\n"</box>
+                <bar>"BAR %d, %d, %d, %d\r\n"</bar>
+                <!-- 打印一维条码 条码x,y, 条码字符串，条码高度， 其它默认-->
+                <barcode_1dprint>"BARCODE %d, %d, "%s", %d, 2, 0, %d, %d, "</barcode_1dprint>
+                <!-- 二维码PDF417 x轴，y轴，宽度，高度，旋转默认正常，条码字符 -->
+                <barcode_2dPDF417>"PDF417 %d,%d,%d,%d,0,"%s"\r"</barcode_2dPDF417>
+                <!-- 二维码DATAMATRIX x轴，y轴，条码尺寸正常，条码字符 -->
+                <barcode_2dMATRIX>"MAXICODE %d,%d,5,"%s"\r"</barcode_2dMATRIX>
+                <!-- 二维码PDF417 x轴，y轴，ECC等级，大小，自动生成，旋转默认正常，版本默认，掩码默认，条码字符 -->
+                <barcode_2dQRCODE>"QRCODE %d, %d, %s, %d, A, %d, M2, S7, "</barcode_2dQRCODE>
+                <!-- start_x, start_y, bmp_width, bmp_height, mode               -->
+                <bmpprint>"BITMAP %d,%d,%d,%d,%d," </bmpprint>
+            </print>
+            <print name="TTP-244Pro">
+                <labelstartpage>"SIZE %smm,%smm\r"</labelstartpage>
+                <labelend>"PRINT 1,1\r"</labelend>
+                <!--  <labelend>0C18</labelend> -->
+                <!-- 检测打印标签直接的缝隙 -->
+                <gap>"GAP %smm,0mm\r"</gap>
+                <density>"DENSITY %s\r"[0,15]</density>
+                <speed>"SPEED %s\r"[1,14]</speed>
+                <!-- 在发送打印数据之前设置打印方向、起始位置、清除之前的打印缓存 <direction>"DIRECTION %s,%s\rREFERENCE 0,0\rCLS\r"[0,1][0,1]</direction> -->
+                <dir74ection>"DIRECTION %s\rREFERENCE 0,0\rCLS\r"[0,1]</dir74ection>
+                <!--x,y,"fonts"ROMAN.TTF,rotation,x-mu,y-mu,"content"-->
+                <text>"TEXT %s,%s,"%s",%s,%s,%s,"%s"\r"</text>
+                <!-- 打印一维条码 条码BARCODE X, Y,“codetype”, height, human readable[0,1], rotation[0,90,180,270], narrow,wide,“code”.-->
+                <barcode_1dprint>"BARCODE %s,%s,"%s",%s,%s,%s,%s,%s,"%s"\r"</barcode_1dprint>
+                <!-- 划线 x,y,x点数，y点数-->
+                <draw_line>"BAR %s,%s,%s,%s\r"</draw_line>
+                <!--  BOX X_start, Y_start, X_end, Y_end, linethickness-->
+                <draw_rectangle>"BOX %s,%s,%s,%s,%s\r"</draw_rectangle>
+                <!--还没用 选择 / 取消黑白反显打印模式1D42[0,255] "REVERSE %s,%s,%s,%s\r"-->
+                <opposite>"REVERSE 0,0,%s,%s\r" </opposite>
+                <lan>"CODEPAGE %s\r"[437,850,852,860,863,865,857,1250,1252,1253,1254]</lan>
+                <!-- BITMAP X, Y, width, height, mode, bitmap data… -->
+                <bitmap>"BITMAP %s,%s,%s,%s,%s,%s\r" </bitmap>
+                <!--初始化打印机-->
+                <init_printer>"CLS\r"</init_printer>
+            </print>
+        </tspl>
+    </label>
+</common>

@@ -8,10 +8,18 @@ import {
   ScrollView,
   Alert,
   ActivityIndicator,
+  NativeModules,
+  Platform,
+  DeviceEventEmitter,
+  FlatList,
+  Modal,
+  PermissionsAndroid,
 } from 'react-native';
 import {useRoute, useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {terminalClient} from '../../services/TerminalService';
+
+const {PrintModule} = NativeModules;
 
 const PrintScreen = () => {
   const route = useRoute<any>();
@@ -19,6 +27,9 @@ const PrintScreen = () => {
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [recordData, setRecordData] = useState<any>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [showDeviceList, setShowDeviceList] = useState(false);
+  const [devices, setDevices] = useState<any[]>([]);
 
   const recordId = route.params?.recordId;
 
@@ -112,9 +123,206 @@ const PrintScreen = () => {
     }
   }, [recordId, fetchRecordDetail]);
 
-  const handlePrint = () => {
-    // TODO: 实现打印功能
-    Alert.alert('提示', '打印功能待实现');
+  useEffect(() => {
+    const subscription = DeviceEventEmitter.addListener('DeviceFound', (device) => {
+      setDevices((prevDevices) => {
+        if (!prevDevices.find((d) => d.address === device.address)) {
+          return [...prevDevices, device];
+        }
+        return prevDevices;
+      });
+    });
+
+    return () => {
+      subscription.remove();
+      if (isScanning) {
+        PrintModule?.stopScan();
+      }
+    };
+  }, [isScanning]);
+
+  const requestBluetoothPermission = async () => {
+    if (Platform.OS !== 'android') {
+      return true;
+    }
+
+    try {
+      // 1. 先检查基础的蓝牙/定位权限 (根据版本不同)
+      let basicGranted = false;
+
+      // Android 12+ (API 31+)
+      if (Platform.Version >= 31) {
+        const result = await PermissionsAndroid.requestMultiple([
+          PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+          PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        ]);
+        basicGranted =
+          result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN] === PermissionsAndroid.RESULTS.GRANTED &&
+          result[PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT] === PermissionsAndroid.RESULTS.GRANTED;
+      }
+      // Android 6.0 - 11
+      else {
+        const result = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+        );
+        basicGranted = result === PermissionsAndroid.RESULTS.GRANTED;
+      }
+
+      if (!basicGranted) {
+        return false;
+      }
+
+      // 2. 检查存储权限 (因为 SDK 需要写日志到根目录)
+      // Android 11+ (API 30+) 需要 MANAGE_EXTERNAL_STORAGE
+      if (Platform.Version >= 30) {
+        if (PrintModule.checkManageStoragePermission) {
+          const hasStorageManager = await PrintModule.checkManageStoragePermission();
+          if (!hasStorageManager) {
+             Alert.alert(
+              '权限申请',
+              '为了连接打印机，应用需要"所有文件访问"权限以记录日志（SDK要求）。请在设置页面开启该权限。',
+              [
+                { text: '取消', style: 'cancel' },
+                {
+                  text: '去设置',
+                  onPress: async () => {
+                    await PrintModule.requestManageStoragePermission();
+                  },
+                },
+              ],
+            );
+            return false;
+          }
+        }
+      }
+      // Android 10 及以下
+      else {
+        const granted = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE,
+        );
+        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+          Alert.alert('权限不足', '需要存储权限才能使用打印机');
+          return false;
+        }
+      }
+
+      return true;
+    } catch (err) {
+      console.warn(err);
+      return false;
+    }
+  };
+
+  const startScan = async () => {
+    try {
+      // 检查权限
+      const hasPermission = await requestBluetoothPermission();
+      if (!hasPermission) {
+        Alert.alert('权限不足', '需要蓝牙和位置权限才能扫描打印机');
+        return;
+      }
+
+      setDevices([]);
+      setIsScanning(true);
+      setShowDeviceList(true);
+      await PrintModule.scanBluetooth();
+    } catch (error: any) {
+      Alert.alert('错误', error.message || '启动扫描失败');
+      setIsScanning(false);
+    }
+  };
+
+  const connectDevice = async (device: any) => {
+    try {
+      // 连接前再次检查权限，特别是存储权限
+      const hasPermission = await requestBluetoothPermission();
+      if (!hasPermission) {
+        return; // requestBluetoothPermission 已经弹窗提示了
+      }
+
+      PrintModule.stopScan();
+      setIsScanning(false);
+      setLoading(true); // 使用全局 loading 或专门的 connection loading
+
+      console.log(`Connecting to ${device.name} (${device.address})`);
+      await PrintModule.connect(device.name, device.address);
+
+      setShowDeviceList(false);
+      Alert.alert('成功', '打印机连接成功');
+    } catch (error: any) {
+      console.error('Connection failed:', error);
+      Alert.alert('错误', error.message || '连接失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handlePrint = async () => {
+    if (!recordData) {
+      Alert.alert('提示', '暂无数据可打印');
+      return;
+    }
+
+    // 检查是否是 Android 平台
+    if (Platform.OS !== 'android') {
+      Alert.alert('提示', '打印功能仅支持 Android 平台');
+      return;
+    }
+
+    // 检查打印模块是否可用
+    if (!PrintModule) {
+      Alert.alert('错误', '打印模块未找到，请检查原生模块是否正确集成');
+      return;
+    }
+
+    try {
+      // 检查打印机是否已连接
+      const isConnected = await PrintModule.isConnected();
+      if (!isConnected) {
+        Alert.alert(
+          '提示',
+          '打印机未连接，请先连接打印机',
+          [
+            {
+              text: '取消',
+              style: 'cancel',
+            },
+            {
+              text: '连接',
+              onPress: startScan,
+            },
+          ]
+        );
+        return;
+      }
+
+      // 准备打印数据
+      const printData = {
+        deviceModel,
+        deviceName,
+        deviceNumber,
+        recordNumber,
+        collectionLocation,
+        cleaningTimes,
+        airtightness,
+        gasBagCapacity,
+        samplingFlow,
+        samplingTime,
+        printType: 'label', // 使用标签格式打印
+      };
+
+      console.log('🖨️ [打印页面] 开始打印');
+      console.log('  - 打印数据:', JSON.stringify(printData, null, 2));
+
+      // 调用打印
+      await PrintModule.printData(printData);
+      Alert.alert('成功', '打印任务已发送');
+    } catch (error: any) {
+      console.error('❌ [打印页面] 打印失败');
+      console.error('  - 错误:', error);
+      Alert.alert('错误', error.message || '打印失败，请检查打印机连接');
+    }
   };
 
   // 解析数据用于显示
@@ -299,11 +507,109 @@ const PrintScreen = () => {
           <Text style={styles.printButtonText}>打印</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Device List Modal */}
+      <Modal
+        visible={showDeviceList}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => {
+          setShowDeviceList(false);
+          PrintModule?.stopScan();
+          setIsScanning(false);
+        }}
+      >
+        <View style={styles.modalContainer}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>选择打印机</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowDeviceList(false);
+                  PrintModule?.stopScan();
+                  setIsScanning(false);
+                }}
+              >
+                <Text style={styles.closeButton}>关闭</Text>
+              </TouchableOpacity>
+            </View>
+
+            {isScanning && <ActivityIndicator style={styles.scanningIndicator} />}
+
+            <FlatList
+              data={devices}
+              keyExtractor={(item) => item.address}
+              renderItem={({item}) => (
+                <TouchableOpacity
+                  style={styles.deviceItem}
+                  onPress={() => connectDevice(item)}
+                >
+                  <Text style={styles.deviceName}>{item.name || '未知设备'}</Text>
+                  <Text style={styles.deviceAddress}>{item.address}</Text>
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={
+                !isScanning ? <Text style={styles.emptyText}>未找到设备</Text> : null
+              }
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  modalContainer: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: 12,
+    height: '60%',
+    padding: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#1D2129',
+  },
+  closeButton: {
+    fontSize: 16,
+    color: '#86909C',
+  },
+  deviceItem: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F2F3F5',
+  },
+  deviceName: {
+    fontSize: 16,
+    color: '#1D2129',
+    fontWeight: '500',
+  },
+  deviceAddress: {
+    fontSize: 14,
+    color: '#86909C',
+    marginTop: 4,
+  },
+  emptyText: {
+    textAlign: 'center',
+    marginTop: 20,
+    color: '#86909C',
+  },
+  scanningIndicator: {
+    marginVertical: 10,
+  },
   container: {
     flex: 1,
     backgroundColor: '#fff',

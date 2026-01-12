@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+
+<!--
+功能: 
+	*打印机支持接口
+	*打印机打印尺寸
+	*打印机纸张类型
+说明:
+	整体参数值可以用","符号分离，表示有多个参数可选
+	pagewidth 		打印机最大打印宽度
+	pagemode		页打印模式 line->行模式 page_software->软页模式 page_printer->打印机页模式
+	paper			纸张类型 serial->连续纸 black->黑标纸 label->标签纸
+	interface		接口类型 serial->串口 usb->USB口 bluetooth->蓝牙 ethernet->以太网
+	graphic			图形打印模式， v1->1B 2A点阵打印模式(PRT) v2->1B 76光栅数据打印模式 v3->15n 16n点行模式
+	  				v4->TSPL图形模式 v5->1B 2A点阵打印模式(RG-SD2480) v6->487/488/P58A图形命令
+ -->
+<printers>
+	<print name="RD-V2">
+		<pagewidth>384</pagewidth>
+		<paper>serial</paper>
+		<praphic>v6</praphic>
+		<check>v2</check>         
+	</print>
+	<print name="RD-V3">
+		<pagewidth>576</pagewidth>
+		<paper>serial</paper>
+		<praphic>v6</praphic>
+		<check>v2</check>
+	</print>
+	<print name="RD-V8">
+		<pagewidth>1728</pagewidth>
+		<paper>serial</paper>
+		<praphic>v6</praphic>
+		<check>v2</check>
+	</print>
+	<print name="RD-A100">
+		<pagewidth>384</pagewidth>
+		<paper>serial</paper>
+		<praphic>v6</praphic>
+		<check>v2</check>
+	</print>
+	<print name="RD-TB3">
+		<pagewidth>576</pagewidth>
+		<paper>label</paper>
+		<praphic>v10</praphic>
+		<check>v2</check>
+	</print>
+</printers>

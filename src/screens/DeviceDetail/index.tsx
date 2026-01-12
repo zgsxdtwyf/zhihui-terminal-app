@@ -28,12 +28,23 @@ const specToNumber = (spec: string): number => {
 // 解析配置设置
 const parseConfigSetting = (configSettingStr: string | null | undefined): DeviceConfigSetting | null => {
   if (!configSettingStr) {
+    console.log('📋 [配置解析] configSettingStr 为空，返回 null');
     return null;
   }
   try {
-    return JSON.parse(configSettingStr) as DeviceConfigSetting;
+    const parsed = JSON.parse(configSettingStr) as DeviceConfigSetting;
+    console.log('📋 [配置解析] 解析成功:', {
+      airTightnessThreshold: parsed.airTightnessThreshold,
+      interval_detection_time: parsed.interval_detection_time,
+      maximum_detection_time: parsed.maximum_detection_time,
+      cleaningNum: parsed.cleaningNum,
+      specifications: parsed.specifications,
+      flow_velocity: parsed.flow_velocity,
+    });
+    return parsed;
   } catch (error) {
-    console.error('Failed to parse configSetting:', error);
+    console.error('❌ [配置解析] 解析失败:', error);
+    console.error('  - 原始字符串:', configSettingStr);
     return null;
   }
 };
@@ -84,9 +95,12 @@ const DeviceDetailScreen = () => {
   const getInitialAirtightness = (threshold: number): {status: 'qualified' | 'unqualified'; value: string} => {
     if (deviceData?.airtightness !== null && deviceData?.airtightness !== undefined) {
       const value = deviceData.airtightness;
-      // 使用配置中的阈值判断是否合格
+      // 优先使用后端返回的气密性判断结果
+      const isQualified = deviceData.airTightnessPassed !== undefined && deviceData.airTightnessPassed !== null
+        ? deviceData.airTightnessPassed
+        : Math.abs(Number(value)) > Math.abs(threshold);
       return {
-        status: value >= threshold ? 'qualified' : 'unqualified',
+        status: isQualified ? 'qualified' : 'unqualified',
         value: `${value}kpa`,
       };
     }
@@ -118,16 +132,27 @@ const DeviceDetailScreen = () => {
   const detectionTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const detectionStartTimeRef = React.useRef<number | null>(null);
   const detectionCurrentPressureRef = React.useRef<number | null>(null);
+  const detectionResultRef = React.useRef<boolean | null>(null); // 存储后端返回的检测结果
   const isDetectingRef = React.useRef<boolean>(false); // 使用 ref 存储检测状态，避免闭包问题
   const isCleaningStoppedRef = React.useRef<boolean>(false); // 标记清洗是否已被停止
   const currentCleaningIndexRef = React.useRef<number>(0); // 当前清洗次数索引
+  const isAutoCollectionAfterCleaningRef = React.useRef<boolean>(false); // 标记是否是清洗后的自动采集
 
   // 从传递的数据中获取设备信息（优先使用传递的数据）
   const deviceName = deviceData?.limsApparatusVo?.apparatusName || '智能采气桶';
   const deviceModel = deviceData?.limsApparatusVo?.apparatusCode || 'SXT_DV10';
 
   // 解析配置设置（使用useMemo避免重复解析）
-  const configSetting = useMemo(() => parseConfigSetting(deviceData?.configSetting), [deviceData?.configSetting]);
+  // 注意：configSetting 可能在 deviceData.configSetting 或 deviceData.limsApparatusVo.configSetting 中
+  const configSetting = useMemo(() => {
+    const configSettingStr = deviceData?.configSetting || deviceData?.limsApparatusVo?.configSetting;
+    console.log('📋 [配置解析] 准备解析 configSetting:', {
+      'deviceData?.configSetting': deviceData?.configSetting,
+      'deviceData?.limsApparatusVo?.configSetting': deviceData?.limsApparatusVo?.configSetting,
+      '最终使用的 configSettingStr': configSettingStr,
+    });
+    return parseConfigSetting(configSettingStr);
+  }, [deviceData?.configSetting, deviceData?.limsApparatusVo?.configSetting]);
   const airTightnessThreshold = useMemo(() => configSetting?.airTightnessThreshold || DEFAULT_AIRTIGHTNESS_THRESHOLD, [configSetting]);
   const specsArray = useMemo(() => {
     return configSetting?.specifications
@@ -135,8 +160,27 @@ const DeviceDetailScreen = () => {
       : Array.from(DEFAULT_SPECS);
   }, [configSetting]);
   const maxCleaningNum = useMemo(() => configSetting?.cleaningNum || DEFAULT_CLEANING_NUM, [configSetting]);
-  const maximumDetectionTime = useMemo(() => configSetting?.maximum_detection_time || 120, [configSetting]); // 最大检测时间（秒）
-  const intervalDetectionTime = useMemo(() => configSetting?.interval_detection_time || 5, [configSetting]); // 检测间隔时间（秒）
+  const maximumDetectionTime = useMemo(() => {
+    const value = configSetting?.maximum_detection_time || 120;
+    console.log('⏱️ [最大检测时间] 计算:', {
+      '配置值': configSetting?.maximum_detection_time,
+      '默认值': 120,
+      '最终值': value,
+      'configSetting存在': !!configSetting,
+    });
+    return value;
+  }, [configSetting]); // 最大检测时间（秒）
+  const intervalDetectionTime = useMemo(() => {
+    const value = configSetting?.interval_detection_time || 5;
+    console.log('⏱️ [检测间隔时间] 计算:', {
+      '配置值': configSetting?.interval_detection_time,
+      '默认值': 5,
+      '最终值': value,
+      'configSetting存在': !!configSetting,
+      'configSetting内容': configSetting ? JSON.stringify(configSetting) : 'null',
+    });
+    return value;
+  }, [configSetting]); // 检测间隔时间（秒）
   const flowVelocity = useMemo(() => configSetting?.flow_velocity || 10.4, [configSetting]); // 流速（L/min）
 
   // Operation settings
@@ -256,12 +300,20 @@ const DeviceDetailScreen = () => {
     // 如果有传递的设备数据，优先使用传递的数据
     if (deviceData) {
       console.log('接收到的设备数据:', deviceData);
+      console.log('📋 [设备数据检查] configSetting 位置:', {
+        'deviceData.configSetting': deviceData.configSetting,
+        'deviceData.limsApparatusVo?.configSetting': deviceData.limsApparatusVo?.configSetting,
+        'deviceData完整结构': JSON.stringify(deviceData, null, 2),
+      });
 
       // 如果有气密性值，更新气密性状态（使用配置中的阈值）
       if (deviceData.airtightness !== null && deviceData.airtightness !== undefined) {
         const value = deviceData.airtightness;
+        const isQualified = deviceData.airTightnessPassed !== undefined && deviceData.airTightnessPassed !== null
+          ? deviceData.airTightnessPassed
+          : Math.abs(Number(value)) > Math.abs(airTightnessThreshold);
         setAirtightness({
-          status: value >= airTightnessThreshold ? 'qualified' : 'unqualified',
+          status: isQualified ? 'qualified' : 'unqualified',
           value: `${value}kpa`,
         });
       }
@@ -418,6 +470,15 @@ const DeviceDetailScreen = () => {
             isStoppingRef.current = false;
             isCleaningStoppedRef.current = false;
             setOperationStatus('清洗完成');
+
+            // 清洗完成后自动执行采集操作
+            console.log('🔄 [清洗] 清洗完成，准备自动执行采集操作');
+            // 延迟一小段时间确保状态已更新，然后执行采集
+            setTimeout(() => {
+              startCollectionAfterCleaning().catch(error => {
+                console.error('❌ [清洗] 自动执行采集失败:', error);
+              });
+            }, 500);
             return;
           }
 
@@ -522,6 +583,17 @@ const DeviceDetailScreen = () => {
               isStoppingRef.current = false;
               isCleaningStoppedRef.current = false;
               setOperationStatus(isCleaningStoppedRef.current ? '清洗已停止' : '清洗完成');
+
+              // 只有在清洗未被停止的情况下，才自动执行采集操作
+              if (!isCleaningStoppedRef.current) {
+                console.log('🔄 [清洗] 清洗完成，准备自动执行采集操作');
+                // 延迟一小段时间确保状态已更新，然后执行采集
+                setTimeout(() => {
+                  startCollectionAfterCleaning().catch(error => {
+                    console.error('❌ [清洗] 自动执行采集失败:', error);
+                  });
+                }, 500);
+              }
             }
           } catch (error) {
             console.error(`❌ [清洗] 第 ${currentCleaningIndexRef.current + 1} 次清洗失败:`, error);
@@ -640,10 +712,13 @@ const DeviceDetailScreen = () => {
       console.log('✅ [停止] 停止接口调用成功');
 
       // 根据操作类型处理
-      if (operationType === 'collect') {
+      // 如果是清洗后的自动采集，按照采集操作处理
+      if (operationType === 'collect' || isAutoCollectionAfterCleaningRef.current) {
         // 采集操作：新增采集记录（成功）
         await createCollectionRecord('success', '采集完成');
         setOperationStatus('采集完成');
+        // 重置自动采集标志
+        isAutoCollectionAfterCleaningRef.current = false;
       } else {
         // 清洗操作：更新验证结果（使用当前已完成的清洗次数）
         const completedCleaningTimes = currentCleaningIndexRef.current;
@@ -662,9 +737,11 @@ const DeviceDetailScreen = () => {
       console.error('❌ [停止] 停止接口调用失败:', error);
 
       // 如果是采集操作，记录失败信息
-      if (operationType === 'collect') {
+      if (operationType === 'collect' || isAutoCollectionAfterCleaningRef.current) {
         const errorMessage = error instanceof Error ? error.message : '停止失败';
         await createCollectionRecord('failed', errorMessage);
+        // 重置自动采集标志
+        isAutoCollectionAfterCleaningRef.current = false;
       }
 
       Alert.alert('失败', '停止失败');
@@ -702,6 +779,92 @@ const DeviceDetailScreen = () => {
       console.error('❌ [自动停止] handleStop 失败:', error);
     });
   };
+
+  // 清洗完成后自动执行采集操作
+  const startCollectionAfterCleaning = useCallback(async () => {
+    if (isOperating || detecting) {
+      console.log('⚠️ [清洗后采集] 操作正在进行中，跳过自动采集');
+      return;
+    }
+
+    console.log('🚀 [清洗后采集] 清洗完成，开始自动执行采集操作:', {
+      selectedSpec,
+      deviceId,
+    });
+
+    // 设置自动采集标志
+    isAutoCollectionAfterCleaningRef.current = true;
+
+    // 重置停止标志
+    isStoppingRef.current = false;
+    isOperatingRef.current = true;
+    setIsOperating(true);
+
+    try {
+      // 采集操作
+      console.log('📤 [清洗后采集] 调用启动接口...');
+      await DeviceService.startCollection(deviceId);
+      const totalDuration = calculateCollectionDuration(selectedSpec); // 总时长（秒）
+      console.log('✅ [清洗后采集] 启动成功，总时长:', totalDuration, '秒');
+      setOperationStatus('采集中...');
+      operationStartTimeRef.current = Date.now();
+      setOperationProgress({
+        elapsed: 0,
+        total: totalDuration,
+        percentage: 0,
+      });
+
+      // 启动进度定时器
+      operationTimerRef.current = setInterval(() => {
+        if (operationStartTimeRef.current) {
+          const now = Date.now();
+          const elapsed = Math.floor((now - operationStartTimeRef.current) / 1000);
+          const percentage = Math.min((elapsed / totalDuration) * 100, 100);
+
+          console.log('📊 [清洗后采集] 进度更新:', {
+            elapsed,
+            totalDuration,
+            percentage: percentage.toFixed(2) + '%',
+            condition: `${elapsed} >= ${totalDuration}`,
+            shouldStop: elapsed >= totalDuration,
+            isOperating: isOperatingRef.current,
+            isStoppingRef: isStoppingRef.current,
+            operationTimerRef: operationTimerRef.current !== null,
+          });
+
+          setOperationProgress({
+            elapsed,
+            total: totalDuration,
+            percentage,
+          });
+
+          // 如果达到总时长，自动停止
+          if (elapsed >= totalDuration) {
+            console.log('🛑 [清洗后采集] 触发自动停止条件，调用 handleAutoStop');
+            handleAutoStop();
+          }
+        } else {
+          console.warn('⚠️ [清洗后采集] operationStartTimeRef.current 为 null');
+        }
+      }, 1000); // 每秒更新一次
+    } catch (error) {
+      console.error('❌ [清洗后采集] 启动采集失败:', error);
+      Alert.alert('失败', '清洗后自动启动采集失败');
+      isOperatingRef.current = false;
+      setIsOperating(false);
+      setOperationStatus('');
+      setOperationProgress(null);
+      if (operationTimerRef.current) {
+        clearInterval(operationTimerRef.current);
+        operationTimerRef.current = null;
+      }
+      operationStartTimeRef.current = null;
+      isStoppingRef.current = false;
+      // 重置自动采集标志
+      isAutoCollectionAfterCleaningRef.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deviceId, selectedSpec, isOperating, detecting]);
 
   // 更新验证结果（在检测和清洗结束时调用）
   const updateVerifyResult = useCallback(async (currentCleaningTimes?: number) => {
@@ -874,12 +1037,15 @@ const DeviceDetailScreen = () => {
 
     // 显示最终结果
     const finalPressure = detectionCurrentPressureRef.current;
+    const finalResult = detectionResultRef.current;
     const elapsed = detectionStartTimeRef.current
       ? Math.floor((Date.now() - detectionStartTimeRef.current) / 1000)
       : 0;
-    const finalIsQualified = finalPressure !== null && finalPressure !== undefined
-      ? finalPressure >= airTightnessThreshold
-      : null;
+    const finalIsQualified = finalResult !== null
+      ? finalResult
+      : (finalPressure !== null && finalPressure !== undefined
+        ? Math.abs(finalPressure) > Math.abs(airTightnessThreshold)
+        : null);
 
     let alertTitle = '检测已停止';
     let alertMessage = `检测时间：${elapsed}秒${finalPressure !== null ? `\n当前气压值：${finalPressure}kpa\n结果：${finalIsQualified ? '合格' : '不合格'}` : ''}`;
@@ -903,6 +1069,7 @@ const DeviceDetailScreen = () => {
             setOperationStatus('');
             detectionStartTimeRef.current = null;
             detectionCurrentPressureRef.current = null;
+            detectionResultRef.current = null;
           },
         },
       ]
@@ -913,6 +1080,14 @@ const DeviceDetailScreen = () => {
     if (detecting || isDetectingRef.current || isOperating) {
       return;
     }
+
+    console.log('🔍 [气密性检测] 开始检测:', {
+      '设备ID': deviceId,
+      '气密性阈值': airTightnessThreshold,
+      '检测间隔时间(秒)': intervalDetectionTime,
+      '最大检测时间(秒)': maximumDetectionTime,
+      'configSetting': configSetting ? JSON.stringify(configSetting) : 'null',
+    });
 
     isDetectingRef.current = true;
     setDetecting(true);
@@ -949,18 +1124,38 @@ const DeviceDetailScreen = () => {
           const pressureRes = await DeviceService.getPressure(deviceId);
           if (pressureRes.code === 200 && pressureRes.data) {
             let pressureValue: number | null = null;
+            let airTightnessPassed: boolean | null = null;
 
-            if (typeof pressureRes.data === 'object' && pressureRes.data.pressure !== undefined) {
-              pressureValue = pressureRes.data.pressure;
+            if (typeof pressureRes.data === 'object') {
+              if (pressureRes.data.pressure !== undefined) {
+                pressureValue = pressureRes.data.pressure;
+              }
+              if (pressureRes.data.airTightnessPassed !== undefined) {
+                airTightnessPassed = pressureRes.data.airTightnessPassed;
+              }
             } else if (typeof pressureRes.data === 'number') {
               pressureValue = pressureRes.data;
             }
 
             if (pressureValue !== null) {
-              const isQualified = pressureValue >= airTightnessThreshold;
+              // 优先使用后端返回的判断结果，如果没有则使用本地逻辑
+              const isQualified = airTightnessPassed !== null
+                ? airTightnessPassed
+                : Math.abs(pressureValue) > Math.abs(airTightnessThreshold);
+
               const elapsed = detectionStartTimeRef.current
                 ? Math.floor((Date.now() - detectionStartTimeRef.current) / 1000)
                 : 0;
+
+              console.log('📊 [压力检测] 读取压力值:', {
+                '压力值': pressureValue,
+                '气密性判断(后端)': airTightnessPassed,
+                '阈值': airTightnessThreshold,
+                '本地判断逻辑': `|${pressureValue}| > |${airTightnessThreshold}|`,
+                '最终结果': isQualified ? '合格' : '不合格',
+                '已用时间(秒)': elapsed,
+                '当前时间戳': Date.now(),
+              });
 
               setDetectionProgress({
                 elapsed,
@@ -968,8 +1163,9 @@ const DeviceDetailScreen = () => {
                 isQualified,
               });
 
-              // 保存当前气压值到ref
+              // 保存当前气压值和结果到ref
               detectionCurrentPressureRef.current = pressureValue;
+              detectionResultRef.current = isQualified;
 
               // 更新气密性显示
               setAirtightness({
@@ -1001,6 +1197,12 @@ const DeviceDetailScreen = () => {
       await readPressure();
 
       // 设置定时器，每 interval_detection_time 秒读取一次
+      console.log('⏱️ [检测定时器] 设置定时器:', {
+        '间隔时间(秒)': intervalDetectionTime,
+        '间隔时间(毫秒)': intervalDetectionTime * 1000,
+        '最大检测时间(秒)': maximumDetectionTime,
+        '气密性阈值': airTightnessThreshold,
+      });
       detectionTimerRef.current = setInterval(async () => {
         // 检查是否还在检测状态，如果已经停止则不再执行
         if (!isDetectingRef.current) {
@@ -1048,6 +1250,7 @@ const DeviceDetailScreen = () => {
       setOperationStatus('');
       detectionStartTimeRef.current = null;
       detectionCurrentPressureRef.current = null;
+      detectionResultRef.current = null;
     }
   };
 
@@ -1101,7 +1304,7 @@ const DeviceDetailScreen = () => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
           <Text style={styles.backButtonText}>←</Text>
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>设备操作</Text>
+        <Text style={styles.headerTitle}>设备操控</Text>
       </View>
 
       <ScrollView

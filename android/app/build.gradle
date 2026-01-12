@@ -85,6 +85,18 @@ android {
         versionCode 1
         versionName "1.0"
     }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['libs']
+        }
+    }
+
+    repositories {
+        flatDir {
+            dirs 'libs'
+        }
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -116,4 +128,10 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+
+    // 打印库
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation 'org.mockito:mockito-core:2.18.0'
+    implementation(name: 'printlib', ext: 'aar')
+    implementation group: 'commons-io', name: 'commons-io', version: '2.6'
 }

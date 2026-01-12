@@ -130,6 +130,7 @@ export interface ApparatusConsumingItem {
   returnTime: string | null;
   remark: string | null;
   airtightness: number | null; // 气密性值
+  airTightnessPassed?: boolean | null; // 气密性判断结果
   configSetting?: string | null; // 配置设置JSON字符串
 }
 
