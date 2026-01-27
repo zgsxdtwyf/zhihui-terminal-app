@@ -142,6 +142,9 @@ export interface DeviceConfigSetting {
   maximum_detection_time?: number; // 最大检测时间（秒）
   interval_detection_time?: number; // 检测间隔时间（秒）
   flow_velocity?: number; // 流速
+  pressure_threshold?: number; // 气密性检测-目标负压阈值 (默认13kPa)
+  pressure_time_interval?: number; // 气密性检测-保压时间 (分钟，默认1分钟)
+  pressure_verification?: number; // 气密性检测-允许压降阈值 (默认0.16kPa)
 }
 
 export interface TerminalListResponse {

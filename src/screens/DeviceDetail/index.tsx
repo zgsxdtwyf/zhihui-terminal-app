@@ -40,6 +40,9 @@ const parseConfigSetting = (configSettingStr: string | null | undefined): Device
       cleaningNum: parsed.cleaningNum,
       specifications: parsed.specifications,
       flow_velocity: parsed.flow_velocity,
+      pressure_threshold: parsed.pressure_threshold,
+      pressure_time_interval: parsed.pressure_time_interval,
+      pressure_verification: parsed.pressure_verification,
     });
     return parsed;
   } catch (error) {
@@ -182,6 +185,9 @@ const DeviceDetailScreen = () => {
     return value;
   }, [configSetting]); // 检测间隔时间（秒）
   const flowVelocity = useMemo(() => configSetting?.flow_velocity || 10.4, [configSetting]); // 流速（L/min）
+  const pressureThreshold = useMemo(() => configSetting?.pressure_threshold || 13, [configSetting]); // 气密性检测-目标负压阈值 (默认13kPa)
+  const pressureTimeInterval = useMemo(() => (configSetting?.pressure_time_interval || 1) * 60, [configSetting]); // 气密性检测-保压时间 (分钟转秒，默认1分钟=60秒)
+  const pressureVerification = useMemo(() => configSetting?.pressure_verification || 0.16, [configSetting]); // 气密性检测-允许压降阈值 (默认0.16kPa)
 
   // Operation settings
   const [selectedSpec, setSelectedSpec] = useState('10L');
@@ -224,7 +230,7 @@ const DeviceDetailScreen = () => {
         if (gpsRes.code === 200 && gpsRes.data) {
           // 如果返回的是对象，格式化为字符串；否则直接使用
           let gpsText = 'Unknown';
-          if (typeof gpsRes.data === 'object' && gpsRes.data.latitude && gpsRes.data.longitude) {
+          if (typeof gpsRes.data === 'object' && gpsRes.data.latitude !== undefined && gpsRes.data.longitude !== undefined) {
             gpsText = `${gpsRes.data.latitude}, ${gpsRes.data.longitude}`;
           } else if (typeof gpsRes.data === 'string') {
             gpsText = gpsRes.data;
@@ -233,6 +239,7 @@ const DeviceDetailScreen = () => {
         }
       } catch (e) {
         console.log('GPS fetch failed', e);
+        setDeviceGps('获取失败');
       }
 
       // Fetch Pressure
@@ -504,19 +511,10 @@ const DeviceDetailScreen = () => {
               return;
             }
 
-            // 2. 调用清洗接口（reverseFlush）
-            console.log(`📤 [清洗] 第 ${cleaningNumber} 次：调用 reverseFlush 接口...`);
-            await DeviceService.reverseFlush(deviceId);
-            console.log(`✅ [清洗] 第 ${cleaningNumber} 次：reverseFlush 接口调用成功`);
-
-            // 检查是否已被停止
-            if (isCleaningStoppedRef.current) {
-              console.log('🛑 [清洗] 检测到已停止，退出清洗流程（handleStop已调用stop接口，此处不再重复调用）');
-              return;
-            }
-
-            // 3. 等待单次清洗时长（分段等待，每1秒检查一次是否已停止）
-            console.log(`⏰ [清洗] 第 ${cleaningNumber} 次：等待 ${singleCleaningDuration} 秒...`);
+            // 2. 等待气体充满（类似采集，等待采集时长）
+            const collectionDuration = calculateCollectionDuration(selectedSpec); // 采集时长（秒）
+            console.log(`⏰ [清洗] 第 ${cleaningNumber} 次：等待气体充满，预计 ${collectionDuration} 秒...`);
+            setOperationStatus(`清洗中... (${cleaningNumber}/${times}次) - 充气中`);
             const waitWithCheck = async (duration: number) => {
               const checkInterval = 1000; // 每秒检查一次
               const totalChecks = Math.ceil(duration);
@@ -528,7 +526,7 @@ const DeviceDetailScreen = () => {
                 await new Promise<void>(resolve => setTimeout(() => resolve(), checkInterval));
               }
             };
-            await waitWithCheck(singleCleaningDuration);
+            await waitWithCheck(collectionDuration);
 
             // 检查是否已被停止
             if (isCleaningStoppedRef.current) {
@@ -536,7 +534,29 @@ const DeviceDetailScreen = () => {
               return;
             }
 
-            // 4. 调用 stop 接口
+            // 3. 调用清洗接口（reverseFlush）
+            console.log(`📤 [清洗] 第 ${cleaningNumber} 次：调用 reverseFlush 接口...`);
+            setOperationStatus(`清洗中... (${cleaningNumber}/${times}次) - 排气中`);
+            await DeviceService.reverseFlush(deviceId);
+            console.log(`✅ [清洗] 第 ${cleaningNumber} 次：reverseFlush 接口调用成功`);
+
+            // 检查是否已被停止
+            if (isCleaningStoppedRef.current) {
+              console.log('🛑 [清洗] 检测到已停止，退出清洗流程（handleStop已调用stop接口，此处不再重复调用）');
+              return;
+            }
+
+            // 4. 等待排气完成（再等待一个采集时长的时长）
+            console.log(`⏰ [清洗] 第 ${cleaningNumber} 次：等待排气完成，预计 ${collectionDuration} 秒...`);
+            await waitWithCheck(collectionDuration);
+
+            // 检查是否已被停止
+            if (isCleaningStoppedRef.current) {
+              console.log('🛑 [清洗] 检测到已停止，退出清洗流程（handleStop已调用stop接口，此处不再重复调用）');
+              return;
+            }
+
+            // 5. 调用 stop 接口
             console.log(`📤 [清洗] 第 ${cleaningNumber} 次：调用 stop 接口...`);
             await DeviceService.stopCollection(deviceId);
             console.log(`✅ [清洗] 第 ${cleaningNumber} 次：stop 接口调用成功`);
@@ -547,7 +567,7 @@ const DeviceDetailScreen = () => {
               return;
             }
 
-            // 5. 调用更新验证结果接口（传递当前已完成的清洗次数）
+            // 6. 调用更新验证结果接口（传递当前已完成的清洗次数）
             console.log(`📤 [清洗] 第 ${cleaningNumber} 次：调用更新验证结果接口...`);
             await updateVerifyResult(cleaningNumber);
             console.log(`✅ [清洗] 第 ${cleaningNumber} 次：更新验证结果接口调用成功（cleaning_times=${cleaningNumber}）`);
@@ -1081,12 +1101,12 @@ const DeviceDetailScreen = () => {
       return;
     }
 
-    console.log('🔍 [气密性检测] 开始检测:', {
+    console.log('🔍 [气密性检测] 开始检测 (新标准):', {
       '设备ID': deviceId,
-      '气密性阈值': airTightnessThreshold,
-      '检测间隔时间(秒)': intervalDetectionTime,
-      '最大检测时间(秒)': maximumDetectionTime,
-      'configSetting': configSetting ? JSON.stringify(configSetting) : 'null',
+      '目标负压': pressureThreshold,
+      '保压时间(秒)': pressureTimeInterval,
+      '允许压降': pressureVerification,
+      '最大抽气时间(秒)': maximumDetectionTime,
     });
 
     isDetectingRef.current = true;
@@ -1098,151 +1118,136 @@ const DeviceDetailScreen = () => {
     });
 
     try {
-      // 1. 先调用启动采集
-      setOperationStatus('启动采集中...');
+      // 1. 启动抽气
+      setOperationStatus('气密性检测：启动抽气...');
       const startResult = await DeviceService.startCollection(deviceId);
 
       if (startResult.code !== 200) {
         Alert.alert('错误', '启动采集失败，无法进行检测');
         setDetecting(false);
         setDetectionProgress(null);
+        isDetectingRef.current = false;
         return;
       }
 
-      // 2. 开始定时检测
-      setOperationStatus('检测中...');
       detectionStartTimeRef.current = Date.now();
+      let reachedThreshold = false;
+      let startHoldPressure = 0;
 
-      // 立即读取一次气压值
-      const readPressure = async () => {
-        // 检查是否还在检测状态，如果已经停止则不再执行
-        if (!isDetectingRef.current) {
-          return;
+      // 使用异步循环代替 setInterval，以便更好地控制流程阶段
+      const runDetectionLoop = async () => {
+        const checkInterval = 1000; // 1秒检查一次
+        
+        // --- 阶段1：抽气 ---
+        while (isDetectingRef.current && !reachedThreshold) {
+           const now = Date.now();
+           const elapsed = Math.floor((now - detectionStartTimeRef.current!) / 1000);
+           
+           // 超时检查
+           if (elapsed >= maximumDetectionTime) {
+             console.log('⏰ [检测] 抽气超时，未达到目标负压');
+             await stopDetectionInternal('timeout');
+             return;
+           }
+
+           // 读取气压
+           try {
+             const res = await DeviceService.getPressure(deviceId);
+             const pressure = res.code === 200 ? (typeof res.data === 'object' ? res.data.pressure : res.data) : null;
+             
+             if (pressure !== null) {
+                const currentAbs = Math.abs(pressure);
+                const targetAbs = Math.abs(pressureThreshold);
+                
+                setDetectionProgress({ elapsed, currentPressure: pressure, isQualified: null });
+                setOperationStatus(`气密性检测：抽气中 (${Math.abs(pressure)}/${pressureThreshold}kpa)`);
+                detectionCurrentPressureRef.current = pressure;
+
+                // 检查是否达到阈值 (负压绝对值 >= 阈值)
+                if (currentAbs >= targetAbs) {
+                  reachedThreshold = true;
+                  startHoldPressure = pressure;
+                  console.log(`✅ [检测] 达到目标负压: ${pressure}kpa`);
+                  break; 
+                }
+             }
+           } catch (e) {
+             console.error('读取气压失败', e);
+           }
+           
+           await new Promise(r => setTimeout(r, checkInterval));
         }
+        
+        if (!isDetectingRef.current) return; // 被手动停止
 
-        try {
-          const pressureRes = await DeviceService.getPressure(deviceId);
-          if (pressureRes.code === 200 && pressureRes.data) {
-            let pressureValue: number | null = null;
-            let airTightnessPassed: boolean | null = null;
+        // --- 阶段2：保压验证 ---
+        if (reachedThreshold) {
+           // 停止抽气
+           await DeviceService.stopCollection(deviceId);
+           console.log('🛑 [检测] 停止抽气，开始保压验证');
+           
+           const holdStartTime = Date.now();
+           let holdElapsed = 0;
+           
+           while (isDetectingRef.current && holdElapsed < pressureTimeInterval) {
+             holdElapsed = Math.floor((Date.now() - holdStartTime) / 1000);
+             const remaining = pressureTimeInterval - holdElapsed;
+             const totalElapsed = Math.floor((Date.now() - detectionStartTimeRef.current!) / 1000);
 
-            if (typeof pressureRes.data === 'object') {
-              if (pressureRes.data.pressure !== undefined) {
-                pressureValue = pressureRes.data.pressure;
-              }
-              if (pressureRes.data.airTightnessPassed !== undefined) {
-                airTightnessPassed = pressureRes.data.airTightnessPassed;
-              }
-            } else if (typeof pressureRes.data === 'number') {
-              pressureValue = pressureRes.data;
-            }
+             setOperationStatus(`气密性检测：保压验证中 (剩余${remaining}s)`);
+             
+             // 保压期间继续读取气压用于显示
+             try {
+               const res = await DeviceService.getPressure(deviceId);
+               const pressure = res.code === 200 ? (typeof res.data === 'object' ? res.data.pressure : res.data) : null;
+               if (pressure !== null) {
+                 setDetectionProgress({ elapsed: totalElapsed, currentPressure: pressure, isQualified: null });
+                 detectionCurrentPressureRef.current = pressure;
+               }
+             } catch(e) {}
 
-            if (pressureValue !== null) {
-              // 优先使用后端返回的判断结果，如果没有则使用本地逻辑
-              const isQualified = airTightnessPassed !== null
-                ? airTightnessPassed
-                : Math.abs(pressureValue) > Math.abs(airTightnessThreshold);
+             await new Promise(r => setTimeout(r, 1000));
+           }
+           
+           if (!isDetectingRef.current) return; // 被手动停止
 
-              const elapsed = detectionStartTimeRef.current
-                ? Math.floor((Date.now() - detectionStartTimeRef.current) / 1000)
-                : 0;
-
-              console.log('📊 [压力检测] 读取压力值:', {
-                '压力值': pressureValue,
-                '气密性判断(后端)': airTightnessPassed,
-                '阈值': airTightnessThreshold,
-                '本地判断逻辑': `|${pressureValue}| > |${airTightnessThreshold}|`,
-                '最终结果': isQualified ? '合格' : '不合格',
-                '已用时间(秒)': elapsed,
-                '当前时间戳': Date.now(),
-              });
-
-              setDetectionProgress({
-                elapsed,
-                currentPressure: pressureValue,
-                isQualified,
-              });
-
-              // 保存当前气压值和结果到ref
-              detectionCurrentPressureRef.current = pressureValue;
-              detectionResultRef.current = isQualified;
-
-              // 更新气密性显示
-              setAirtightness({
+           // --- 阶段3：结算 ---
+           const finalPressureRes = await DeviceService.getPressure(deviceId);
+           const finalPressure = finalPressureRes.code === 200 ? 
+              (typeof finalPressureRes.data === 'object' ? finalPressureRes.data.pressure : finalPressureRes.data) : 
+              detectionCurrentPressureRef.current;
+           
+           if (finalPressure !== null) {
+             const drop = Math.abs(startHoldPressure) - Math.abs(finalPressure);
+             // 压降 <= 允许值 则合格
+             const isQualified = drop <= pressureVerification;
+             
+             console.log('📊 [检测结果]', { start: startHoldPressure, end: finalPressure, drop, limit: pressureVerification, result: isQualified });
+             
+             detectionResultRef.current = isQualified;
+             detectionCurrentPressureRef.current = finalPressure;
+             setAirtightness({
                 status: isQualified ? 'qualified' : 'unqualified',
-                value: `${pressureValue}kpa`,
-              });
-
-              // 如果检测合格，自动停止检测
-              if (isQualified) {
-                console.log('✅ [检测] 检测合格，自动停止检测');
-                await stopDetectionInternal('qualified');
-                return;
-              }
-
-              // 如果达到最大检测时间，停止检测
-              if (elapsed >= maximumDetectionTime) {
-                console.log('⏰ [检测] 达到最大检测时间，停止检测');
-                await stopDetectionInternal('timeout');
-                return;
-              }
-            }
-          }
-        } catch (error) {
-          console.error('读取气压值失败:', error);
+                value: `${finalPressure}kpa`
+             });
+             
+             // 使用 'qualified' 状态来触发“检测完成”的弹窗，虽然可能是不合格，但流程已完成
+             // 修改 stopDetectionInternal 以支持自定义结果消息可能更好，但为了最小改动，我们这里沿用
+             // 注意：原 stopDetectionInternal 会根据 detectionResultRef.current 来显示合格/不合格
+             await stopDetectionInternal(isQualified ? 'qualified' : 'timeout'); 
+           } else {
+             Alert.alert('错误', '无法获取最终气压值');
+             await stopDetectionInternal('manual');
+           }
         }
       };
 
-      // 立即读取一次
-      await readPressure();
-
-      // 设置定时器，每 interval_detection_time 秒读取一次
-      console.log('⏱️ [检测定时器] 设置定时器:', {
-        '间隔时间(秒)': intervalDetectionTime,
-        '间隔时间(毫秒)': intervalDetectionTime * 1000,
-        '最大检测时间(秒)': maximumDetectionTime,
-        '气密性阈值': airTightnessThreshold,
-      });
-      detectionTimerRef.current = setInterval(async () => {
-        // 检查是否还在检测状态，如果已经停止则不再执行
-        if (!isDetectingRef.current) {
-          if (detectionTimerRef.current) {
-            clearInterval(detectionTimerRef.current);
-            detectionTimerRef.current = null;
-          }
-          return;
-        }
-
-        const elapsed = detectionStartTimeRef.current
-          ? Math.floor((Date.now() - detectionStartTimeRef.current) / 1000)
-          : 0;
-
-        // 更新已用时间
-        setDetectionProgress(prev => prev ? {
-          ...prev,
-          elapsed,
-        } : null);
-
-        // 如果达到最大检测时间，停止检测
-        if (elapsed >= maximumDetectionTime) {
-          console.log('⏰ [检测] 达到最大检测时间，停止检测');
-          await stopDetectionInternal('timeout');
-          return;
-        }
-
-        // 读取气压值（在 readPressure 中会检查是否合格并自动停止）
-        await readPressure();
-      }, intervalDetectionTime * 1000);
+      // 启动循环
+      runDetectionLoop();
 
     } catch (error) {
       console.error('气密性检测失败:', error);
       Alert.alert('错误', '检测启动失败，请重试');
-
-      // 清理定时器
-      if (detectionTimerRef.current) {
-        clearInterval(detectionTimerRef.current);
-        detectionTimerRef.current = null;
-      }
 
       isDetectingRef.current = false;
       setDetecting(false);

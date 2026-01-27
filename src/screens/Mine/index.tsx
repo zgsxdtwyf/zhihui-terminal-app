@@ -13,6 +13,8 @@ import {useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {AuthService} from '../../services/AuthService';
 import {UserService, UserInfo} from '../../services/UserService';
+import {getUserInfoFromToken} from '../../utils/jwt';
+import {Storage} from '../../utils/storage';
 
 const MineScreen = () => {
   const navigation = useNavigation<any>();
@@ -27,24 +29,34 @@ const MineScreen = () => {
   const loadUserInfo = async () => {
     try {
       setLoading(true);
-      const info = await UserService.getCurrentUser();
-      setUserInfo(info);
+      // 从 token 中解析用户信息
+      const token = await Storage.getToken();
+      if (token) {
+        const info = getUserInfoFromToken(token);
+        if (info) {
+          setUserInfo(info);
+          // 同时保存到本地存储，以便后续使用
+          await Storage.setUserInfo(info);
+        } else {
+          // 如果 token 解析失败，尝试从 API 获取（降级方案）
+          console.warn('⚠️ 从 token 解析用户信息失败，尝试从 API 获取');
+          const apiInfo = await UserService.getCurrentUser();
+          setUserInfo(apiInfo);
+        }
+      } else {
+        // 如果没有 token，尝试从 API 获取
+        console.warn('⚠️ 未找到 token，尝试从 API 获取用户信息');
+        const apiInfo = await UserService.getCurrentUser();
+        setUserInfo(apiInfo);
+      }
     } catch (error) {
       console.error('加载用户信息失败:', error);
+      // 如果所有方法都失败，尝试从本地存储获取
+      const localInfo = await Storage.getUserInfo();
+      setUserInfo(localInfo);
     } finally {
       setLoading(false);
     }
-  };
-
-  // 格式化手机号（脱敏）
-  const formatPhone = (phone?: string) => {
-    if (!phone) {
-      return '';
-    }
-    if (phone.length === 11) {
-      return phone.substring(0, 3) + '****' + phone.substring(7);
-    }
-    return phone;
   };
 
   const handleLogout = () => {
@@ -101,41 +113,12 @@ const MineScreen = () => {
               </View>
               <View style={styles.userInfo}>
                 <Text style={styles.username}>
-                  {userInfo?.name || userInfo?.username || '未设置'}
+                  {userInfo?.userName || 'admin'}
                 </Text>
                 <Text style={styles.phone}>
-                  {formatPhone(userInfo?.phone) || '未设置'}
+                  {userInfo?.deptName || '上海数芯通信息科技有限公司'}
                 </Text>
               </View>
-            </View>
-
-            {/* User Details Card */}
-            <View style={styles.detailsCard}>
-              {[
-                {icon: 'company', text: userInfo?.companyName || '未设置'},
-                {icon: 'department', text: userInfo?.departmentName || '未设置'},
-                {icon: 'role', text: userInfo?.role || '未设置'},
-              ].map((item, index, array) => (
-                <View
-                  key={index}
-                  style={[
-                    styles.detailItem,
-                    index === array.length - 1 && styles.detailItemLast,
-                  ]}>
-                  <View style={styles.detailIcon}>
-                    {item.icon === 'company' && (
-                      <Text style={styles.iconText}>👥</Text>
-                    )}
-                    {item.icon === 'department' && (
-                      <Text style={styles.iconText}>📦</Text>
-                    )}
-                    {item.icon === 'role' && (
-                      <Text style={styles.iconText}>🔧</Text>
-                    )}
-                  </View>
-                  <Text style={styles.detailText}>{item.text}</Text>
-                </View>
-              ))}
             </View>
           </>
         )}
@@ -153,10 +136,6 @@ const MineScreen = () => {
         </View>
 
         <View style={styles.menuGroup}>
-           <TouchableOpacity style={styles.menuItem}>
-              <Text style={styles.menuText}>关于应用</Text>
-              <Text style={styles.arrow}>›</Text>
-           </TouchableOpacity>
            <TouchableOpacity style={styles.menuItem} onPress={handleLogout}>
               <Text style={[styles.menuText, styles.logoutText]}>退出登录</Text>
               <Text style={styles.arrow}>›</Text>

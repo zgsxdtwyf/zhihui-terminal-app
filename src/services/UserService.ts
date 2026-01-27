@@ -4,10 +4,12 @@ import {Storage} from '../utils/storage';
 export interface UserInfo {
   id?: string;
   username?: string;
+  userName?: string;
   name?: string;
   phone?: string;
   companyName?: string;
   departmentName?: string;
+  deptName?: string;
   role?: string;
   avatar?: string;
 }

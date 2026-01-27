@@ -2,6 +2,7 @@ package com.zhihui.terminal.android
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -36,12 +37,31 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
     private var objId: Int = 0
     private var printName: String = ""
     private var printPort: Any? = null
+    // 保存原始连接信息，用于重新连接
+    private var originalPrintName: String = ""
+    private var originalPrintPort: String = ""
     
     // Create Main Thread Handler
     private val handler = Handler(Looper.getMainLooper())
     
-    private val bluetoothAdapter: BluetoothAdapter? = BluetoothAdapter.getDefaultAdapter()
+    // 获取BluetoothAdapter（兼容新旧API）
+    private val bluetoothAdapter: BluetoothAdapter? = run {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // API 31+ 使用 BluetoothManager
+            val bluetoothManager = reactContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            bluetoothManager?.adapter
+        } else {
+            // API < 31 使用旧方法
+            @Suppress("DEPRECATION")
+            BluetoothAdapter.getDefaultAdapter()
+        }
+    }
     private var foundDevices = ArrayList<BluetoothDevice>()
+    
+    // 连接状态管理
+    @Volatile private var isPrinting = false // 标记是否正在打印
+    @Volatile private var isDisconnected = false // 标记是否已断开连接
+    private var disconnectionReceiver: BroadcastReceiver? = null // 断开连接监听器
 
     init {
         initializePrintApis()
@@ -241,6 +261,13 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
             if (id > 0) {
                 objId = id
                 this.printPort = printPort
+                // 保存原始连接信息用于重新连接
+                this.originalPrintName = effectivePrintName
+                this.originalPrintPort = printPort.toString()
+                // 重置断开标志
+                isDisconnected = false
+                // 注册断开连接监听器
+                registerDisconnectionReceiver(printPort)
                 Log.i(TAG, "Connected successfully! objId=$objId")
                 promise.resolve(true)
             } else {
@@ -256,13 +283,21 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
     @ReactMethod
     fun disconnect(promise: Promise) {
         try {
+            // 取消注册断开连接监听器
+            unregisterDisconnectionReceiver()
+            
             if (objId > 0) {
                 printApis?.CON_CloseDevices(objId)
                 objId = 0
-                promise.resolve(true)
-            } else {
-                promise.resolve(false)
             }
+            // 清除连接信息
+            printName = ""
+            printPort = null
+            originalPrintName = ""
+            originalPrintPort = ""
+            isDisconnected = false
+            isPrinting = false
+            promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("DISCONNECT_ERROR", e.message)
         }
@@ -274,13 +309,146 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
         Log.d(TAG, "isConnected check: $connected")
         promise.resolve(connected)
     }
+    
+    /**
+     * 检查打印机是否真的可用（通过查询状态）
+     * 返回 true 表示连接正常，false 表示连接异常
+     */
+    private fun checkPrinterAvailable(): Boolean {
+        if (objId <= 0) {
+            Log.w(TAG, "checkPrinterAvailable: objId=$objId, not connected")
+            return false
+        }
+        
+        try {
+            // 尝试查询打印机状态，超时时间设为1秒（快速检测）
+            val status = printApis?.CON_QueryJobStatus(objId, 1000) ?: 0
+            // 状态码：0=未连接, 1=超时, 2=打印完成, 3=缺纸, 4=异常
+            // 如果返回0，说明打印机未连接或已断开
+            if (status == 0) {
+                Log.w(TAG, "checkPrinterAvailable: Printer status check returned 0 (not connected)")
+                return false
+            }
+            // 其他状态（1=超时但可能还在处理, 2=正常, 3=缺纸但连接正常, 4=异常但连接存在）
+            // 都认为连接存在，只是可能有其他问题
+            Log.d(TAG, "checkPrinterAvailable: Printer status=$status, connection seems OK")
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "checkPrinterAvailable: Exception checking printer status", e)
+            // 如果查询状态时抛出异常，可能是连接已断开
+            return false
+        }
+    }
+    
+    /**
+     * 尝试重新连接打印机
+     * 使用保存的原始连接信息
+     */
+    private fun reconnectPrinter(): Boolean {
+        if (originalPrintName.isEmpty() || originalPrintPort.isEmpty()) {
+            Log.e(TAG, "reconnectPrinter: No saved connection info available")
+            return false
+        }
+        
+        Log.i(TAG, "Attempting to reconnect printer: $originalPrintName ($originalPrintPort)")
+        
+        try {
+            // 先关闭旧连接
+            if (objId > 0) {
+                try {
+                    printApis?.CON_CloseDevices(objId)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error closing old connection during reconnect", e)
+                }
+                objId = 0
+            }
+            
+            // 重新初始化
+            initializePrintApis(true)
+            
+            // 获取支持的打印机列表
+            val supported = printApis?.CON_GetSupportPrinters()
+            var effectivePrintName = originalPrintName
+            if (supported != null && !supported.contains(originalPrintName)) {
+                if (supported.contains("RD-V3")) {
+                    effectivePrintName = "RD-V3"
+                } else if (supported.isNotEmpty()) {
+                    effectivePrintName = supported[0]
+                }
+            }
+            
+            this.printName = effectivePrintName
+            
+            // 尝试经典蓝牙连接
+            printApis?.setPacketSize(256)
+            var id = printApis?.CON_ConnectDevices(effectivePrintName, originalPrintPort.toString()) ?: 0
+            
+            // 如果经典连接失败，尝试BLE连接
+            if (id <= 0) {
+                val activity = currentActivity
+                if (activity != null) {
+                    try {
+                        id = printApis?.CON_ConnectDevices_ble(activity, effectivePrintName, originalPrintPort.toString()) ?: 0
+                    } catch (e: Exception) {
+                        Log.e(TAG, "BLE reconnection failed", e)
+                    }
+                }
+            }
+            
+            if (id > 0) {
+                objId = id
+                this.printPort = originalPrintPort
+                // 重置断开标志
+                isDisconnected = false
+                // 重新注册断开连接监听器
+                registerDisconnectionReceiver(originalPrintPort.toString())
+                Log.i(TAG, "Reconnected successfully! objId=$objId")
+                return true
+            } else {
+                Log.e(TAG, "Reconnection failed. Return code: $id")
+                isDisconnected = true
+                return false
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception during reconnection", e)
+            return false
+        }
+    }
 
     @ReactMethod
     fun printData(data: ReadableMap, promise: Promise) {
+        // 首先检查是否已标记为断开
+        if (isDisconnected) {
+            Log.w(TAG, "⚠️ Printer is marked as disconnected, cannot print")
+            promise.reject("NOT_CONNECTED", "打印机连接已断开，请重新连接")
+            return
+        }
+        
+        // 检查连接状态
         if (objId <= 0) {
             Log.e(TAG, "Print failed: objId=$objId (not connected)")
+            isDisconnected = true
             promise.reject("NOT_CONNECTED", "Printer is not connected")
             return
+        }
+        
+        // 快速检查连接状态（使用更短的超时时间）
+        if (objId > 0) {
+            try {
+                val status = printApis?.CON_QueryJobStatus(objId, 300) ?: 0 // 300ms快速检查
+                if (status == 0) {
+                    // 连接已断开，尝试重连
+                    val reconnected = reconnectPrinter()
+                    if (!reconnected) {
+                        isDisconnected = true
+                        promise.reject("NOT_CONNECTED", "打印机连接异常，请检查打印机是否已开机并重新连接")
+                        return
+                    }
+                    isDisconnected = false
+                }
+            } catch (e: Exception) {
+                // 查询失败，假设连接正常，继续打印
+            }
         }
 
         try {
@@ -547,6 +715,22 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                     printApis?.ASCII_PrintString(objId, rowCommandString, "ISO-8859-1")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to send row $row", e)
+                    // 如果发送失败，可能是连接断开
+                    if (e.message?.contains("Broken pipe", ignoreCase = true) == true || 
+                        e.message?.contains("IOException", ignoreCase = true) == true ||
+                        e is java.io.IOException) {
+                        Log.w(TAG, "Connection broken during row $row transmission, attempting reconnect...")
+                        val reconnected = reconnectPrinter()
+                        if (reconnected) {
+                            Log.i(TAG, "Reconnected after row transmission error, but print job was lost")
+                            promise.reject("PRINT_ERROR", "打印过程中连接断开，已重新连接，请重试打印")
+                            return
+                        } else {
+                            promise.reject("PRINT_ERROR", "打印过程中连接断开，重新连接失败，请检查打印机状态")
+                            return
+                        }
+                    }
+                    // 其他异常继续，可能只是单行失败
                 }
                 
                 // Add small delay every 50 rows to prevent buffer overflow
@@ -611,8 +795,16 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                     promise.resolve(true)
                 }
                 0 -> {
-                    Log.e(TAG, "❌ Printer not connected")
-                    promise.reject("PRINT_ERROR", "打印机未连接")
+                    Log.e(TAG, "❌ Printer not connected during bitmap print")
+                    // 打印过程中检测到连接断开，尝试重新连接
+                    Log.w(TAG, "Connection lost during bitmap print, attempting reconnect...")
+                    val reconnected = reconnectPrinter()
+                    if (reconnected) {
+                        Log.i(TAG, "Reconnected after bitmap print failure, but print job was lost")
+                        promise.reject("PRINT_ERROR", "打印过程中连接断开，已重新连接，请重试打印")
+                    } else {
+                        promise.reject("PRINT_ERROR", "打印机未连接，请检查打印机状态")
+                    }
                 }
                 4 -> {
                     Log.e(TAG, "❌ Print job interrupted (possible paper jam)")
@@ -748,26 +940,9 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 promise.reject("PRINT_ERROR", "打印机未连接")
                 return
             }
-            Log.d(TAG, "Printer connection status: connected (objId=$objId)")
             
             // Reset printer state before each print to ensure clean state
-            // This is important for subsequent prints to work correctly
-            Log.d(TAG, "Resetting printer state before print...")
             printApis?.ASCII_CtrlReset(objId)
-            Thread.sleep(100) // Small delay to let printer reset
-            
-            // Wait for any previous print job to complete
-            try {
-                val previousJobStatus = printApis?.CON_QueryJobStatus(objId, 2000) ?: 0
-                Log.d(TAG, "Previous job status check: $previousJobStatus")
-                if (previousJobStatus == 1) {
-                    // Previous job timed out, wait a bit more
-                    Log.w(TAG, "Previous job may still be processing, waiting...")
-                    Thread.sleep(500)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to check previous job status, continuing", e)
-            }
             
             // Build print content from data fields
             val content = StringBuilder()
@@ -794,38 +969,31 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 
                 // Format print content - only data, no title, no section headers
                 // Device Information Section
-                content.append("  型号: $deviceModel\r\n")
-                content.append("  名称: $deviceName\r\n")
-                content.append("  编号: $deviceNumber\r\n")
+                content.append("  设备型号: $deviceModel\r\n")
+                content.append("  设备名称: $deviceName\r\n")
+                content.append("  设备编号: $deviceNumber\r\n")
                 
                 // Collection Record Details Section
-                content.append("  记录: $recordNumber\r\n")
-                content.append("  地点: $collectionLocation\r\n")
-                content.append("  时间: $samplingTime\r\n")
-                content.append("  流量: $samplingFlow\r\n")
-                content.append("  容量: $gasBagCapacity\r\n")
-                content.append("  气密: $airtightness\r\n")
-                content.append("  清洗: $cleaningTimes\r\n")
+                content.append("  记录编号: $recordNumber\r\n")
+                content.append("  采集地点: $collectionLocation\r\n")
+                content.append("  清洗次数: $cleaningTimes\r\n")
+                content.append("  气密性: $airtightness\r\n")
+                content.append("  气袋容量: $gasBagCapacity\r\n")
+                content.append("  采样流量: $samplingFlow\r\n")
+                content.append("  采样时间: $samplingTime\r\n")                      
             }
             
             val printString = content.toString()
-            Log.d(TAG, "Print content length: ${printString.length}")
-            Log.d(TAG, "Print content preview: ${printString.take(200)}")
             
-            // Convert text to bitmap and print using Demo's printPicture method
-            Log.d(TAG, "Converting text to bitmap for printing...")
-            
-            // Force use of 384 pixels (standard for 58mm paper) to prevent truncation
-            // Even if the printer supports 80mm (576px), using 384px ensures content fits on 58mm paper
-            val printerWidth = 384
-            val fontSize = 20f // Slightly larger for better readability on 384px width
+            // 适配38mm x 30mm标签纸
+            // 38mm在203 DPI下约为: 38mm / 25.4mm * 203 ≈ 303像素
+            // 30mm在203 DPI下约为: 30mm / 25.4mm * 203 ≈ 240像素
+            val printerWidth = 303 // 38mm纸张宽度（203 DPI）
+            val maxPageHeight = 240 // 30mm纸张高度（203 DPI）
+            val fontSize = 13f // 进一步减小字体以容纳更多内容
             
             // Don't filter empty lines - we need to preserve them for proper spacing
             val lines = printString.split("\r\n", "\n")
-            
-            Log.d(TAG, "Forced printer width: $printerWidth pixels (58mm compatibility)")
-            Log.d(TAG, "Split lines count: ${lines.size}")
-            lines.forEachIndexed { index, line -> Log.d(TAG, "Line $index: '$line'") }
             
             val paint = Paint().apply {
                 color = Color.BLACK
@@ -838,16 +1006,13 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
             // Use more accurate line height calculation
             // lineHeight should include leading space for proper line spacing
             val lineHeight = (textMetrics.bottom - textMetrics.top + textMetrics.leading).toInt()
-            // Ensure minimum line height
-            val minLineHeight = (fontSize * 1.2f).toInt()
+            // Ensure minimum line height, but smaller for compact layout
+            val minLineHeight = (fontSize * 1.05f).toInt() // 进一步减小行高以容纳更多内容
             val finalLineHeight = maxOf(lineHeight, minLineHeight)
             
-            Log.d(TAG, "Font size: $fontSize, Line height: $finalLineHeight (calculated: $lineHeight, min: $minLineHeight)")
-            Log.d(TAG, "Text metrics - top: ${textMetrics.top}, bottom: ${textMetrics.bottom}, ascent: ${textMetrics.ascent}, descent: ${textMetrics.descent}, leading: ${textMetrics.leading}")
-            
             // Calculate actual number of lines needed (including wrapping)
-            // Use printerWidth - 40 for margins (20px on each side)
-            val availableWidth = printerWidth - 40
+            // Use printerWidth - 20 for margins (10px on each side) - 减小边距以适应小纸张
+            val availableWidth = printerWidth - 20
             var actualLineCount = 0
             for (line in lines) {
                 val trimmedLine = line.trim()
@@ -879,26 +1044,54 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 }
             }
             
-            // Add extra padding at bottom only
-            val topPadding = 0 // Minimized top padding to print at the very top
-            val bottomPadding = 20
-            val bitmapHeight = (actualLineCount * finalLineHeight) + topPadding + bottomPadding
+            // 计算所需高度，确保不超过30mm纸张高度
+            // 最小化边距以充分利用纸张空间
+            val topPadding = 0 // 移除顶部边距，直接从顶部开始
+            val bottomPadding = 2 // 最小底部边距，确保最后一行完整显示
+            var calculatedHeight = (actualLineCount * finalLineHeight) + topPadding + bottomPadding
+            
+            // 如果内容太多，动态调整行高以适应30mm纸张
+            var adjustedLineHeight = finalLineHeight
+            if (calculatedHeight > maxPageHeight) {
+                // 计算需要减少的行高
+                val excessHeight = calculatedHeight - maxPageHeight
+                val heightPerLine = excessHeight / actualLineCount
+                adjustedLineHeight = maxOf(finalLineHeight - heightPerLine, (fontSize * 1.02f).toInt()) // 最小行高为字体大小的1.02倍，更紧凑
+                calculatedHeight = (actualLineCount * adjustedLineHeight) + topPadding + bottomPadding
+                Log.w(TAG, "Content too tall for 30mm paper. Reducing line height from $finalLineHeight to $adjustedLineHeight")
+                Log.w(TAG, "Adjusted height: ${calculatedHeight}px, Max: ${maxPageHeight}px")
+            }
+            
+            // 最终高度不能超过最大高度
+            val bitmapHeight = if (calculatedHeight > maxPageHeight) {
+                Log.w(TAG, "Adjusted height $calculatedHeight still exceeds max $maxPageHeight, using max height")
+                Log.w(TAG, "Some content may be truncated. Consider reducing content or font size.")
+                maxPageHeight
+            } else {
+                calculatedHeight
+            }
+            
             val bitmap = Bitmap.createBitmap(printerWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawColor(Color.WHITE)
             
-            // Start y position: top padding + distance to baseline
-            // -textMetrics.ascent gives the distance from top of line to baseline
-            var y = topPadding - textMetrics.ascent
-            
-            Log.d(TAG, "Total lines: ${lines.size}, Actual line count: $actualLineCount, Bitmap height: $bitmapHeight")
-            Log.d(TAG, "Starting y position: $y, Available width: $availableWidth")
+            // Start y position: 直接从顶部开始，使用ascent来定位基线
+            // -textMetrics.ascent 给出从行顶部到基线的距离，直接使用它来最小化顶部空白
+            var y = -textMetrics.ascent
             
             // Handle text wrapping for long lines to ensure content is fully visible
+            // 同时检查高度限制，确保内容不超出30mm纸张
+            // 使用调整后的行高
+            val effectiveLineHeight = adjustedLineHeight
             for (line in lines) {
+                // 检查是否还有足够空间
+                if (y + effectiveLineHeight > bitmapHeight - bottomPadding) {
+                    break
+                }
+                
                 val trimmedLine = line.trim()
                 if (trimmedLine.isEmpty()) {
-                    y += finalLineHeight // Empty lines still take space
+                    y += effectiveLineHeight // Empty lines still take space
                     continue
                 }
                 
@@ -914,86 +1107,119 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                             currentLine = testLine
                         } else {
                             if (currentLine.isNotEmpty()) {
-                                canvas.drawText(currentLine, 20f, y, paint) // 20px left margin
-                                y += finalLineHeight
+                                // 检查是否超出页面高度
+                                if (y + effectiveLineHeight > bitmapHeight - bottomPadding) {
+                                    break
+                                }
+                                canvas.drawText(currentLine, 10f, y, paint) // 10px left margin for 38mm paper
+                                y += effectiveLineHeight
                             }
                             currentLine = word
                         }
                     }
-                    if (currentLine.isNotEmpty()) {
-                        canvas.drawText(currentLine, 20f, y, paint) // 20px left margin
-                        y += finalLineHeight
+                    if (currentLine.isNotEmpty() && y + effectiveLineHeight <= bitmapHeight - bottomPadding) {
+                        canvas.drawText(currentLine, 10f, y, paint) // 10px left margin for 38mm paper
+                        y += effectiveLineHeight
                     }
                 } else {
-                    canvas.drawText(trimmedLine, 20f, y, paint) // 20px left margin
-                    y += finalLineHeight
+                    // 检查是否超出页面高度
+                    if (y + effectiveLineHeight > bitmapHeight - bottomPadding) {
+                        break
+                    }
+                    canvas.drawText(trimmedLine, 10f, y, paint) // 10px left margin for 38mm paper
+                    y += effectiveLineHeight
                 }
             }
             
-            Log.d(TAG, "Final y position: $y, Bitmap height: $bitmapHeight")
-            
-            Log.d(TAG, "Bitmap created: ${bitmap.width}x${bitmap.height}")
-            
-            // Use Demo's printPicture method exactly as Demo:
-            // Since bitmap width is 384, we don't scale up even if printer reports 576
-            // This ensures 58mm compatibility
-            Log.d(TAG, "Using Demo's printPicture method with 384px width...")
+            // Use Demo's printPicture method for 38mm x 30mm paper
             val scale = 1.0f 
             val pageHeight = bitmap.height.toDouble()
             
-            Log.d(TAG, "printWidth=$printerWidth, scale=$scale, pageHeight=$pageHeight")
+            // 设置打印标志
+            isPrinting = true
             
-            // Ensure printer is ready before starting new page
-            Thread.sleep(50) // Small delay to ensure printer is ready
-            
-            printApis?.CON_PageStart(objId, pageHeight)
-            printApis?.DRAW_SetPhotoThreshold(objId, 128) // Default threshold (Demo uses parameter)
-            printApis?.DRAW_PrintPicture(objId, bitmap, 0.0, 0.0, scale.toDouble()) // Convert scale to Double
-            printApis?.CON_PageEnd(objId)
+            try {
+                // 只在发送前检查一次连接状态
+                if (!checkConnectionBeforeSend()) {
+                    isPrinting = false
+                    promise.reject("PRINT_ERROR", "打印机连接已断开，请重新连接")
+                    return
+                }
+                
+                printApis?.CON_PageStart(objId, pageHeight)
+                printApis?.DRAW_SetPhotoThreshold(objId, 128) // Default threshold (Demo uses parameter)
+                printApis?.DRAW_PrintPicture(objId, bitmap, 0.0, 0.0, scale.toDouble()) // Convert scale to Double
+                printApis?.CON_PageEnd(objId)
+            } catch (e: Exception) {
+                // 清除打印标志
+                isPrinting = false
+                
+                // 如果在发送数据时出现异常（如 Broken pipe），标记为断开并停止发送
+                Log.e(TAG, "Error during print data transmission, may be connection lost", e)
+                val isConnectionError = e.message?.contains("Broken pipe", ignoreCase = true) == true || 
+                                       e.message?.contains("IOException", ignoreCase = true) == true ||
+                                       e is java.io.IOException ||
+                                       e.message?.contains("Connection", ignoreCase = true) == true
+                if (isConnectionError) {
+                    // 标记为已断开，停止继续发送数据
+                    isDisconnected = true
+                    objId = 0
+                    Log.w(TAG, "⚠️ Connection broken during print transmission, marked as disconnected")
+                    promise.reject("PRINT_ERROR", "打印过程中连接断开，请重新连接打印机后重试")
+                    return
+                } else {
+                    throw e // 重新抛出其他异常
+                }
+            }
             
             // Move to next label position automatically (for label paper with black marks or gaps)
             // IMPORTANT: ASCII_NextLabel must be called AFTER CON_PageEnd but BEFORE CON_PageSend
-            // This is the correct order as shown in Demo's printTest_2 method
-            Log.d(TAG, "Moving to next label position using ASCII_NextLabel (before CON_PageSend)...")
             try {
                 printApis?.ASCII_NextLabel(objId)
-                Log.d(TAG, "✅ ASCII_NextLabel sent - printer will automatically move to next label position")
             } catch (e: Exception) {
-                Log.w(TAG, "ASCII_NextLabel failed, printer may not support label mode", e)
+                // 如果是连接错误，标记为断开并停止
+                val isConnectionError = e.message?.contains("Broken pipe", ignoreCase = true) == true || 
+                                       e.message?.contains("IOException", ignoreCase = true) == true ||
+                                       e is java.io.IOException
+                if (isConnectionError) {
+                    isDisconnected = true
+                    objId = 0
+                    isPrinting = false
+                    promise.reject("PRINT_ERROR", "打印过程中连接断开，请重新连接打印机后重试")
+                    return
+                }
                 // Fallback: use minimal feed lines if NextLabel is not supported
-                Log.d(TAG, "Falling back to minimal feed lines (5 lines)")
                 printApis?.ASCII_CtrlFeedLines(objId, 5)
             }
             
             // Send the page data (this includes the NextLabel command)
-            printApis?.CON_PageSend(objId)
-            
-            // Wait for print job to complete
-            Log.d(TAG, "Waiting for print job to complete...")
             try {
-                Thread.sleep(1000) // Wait 1 second for print to start processing
-                val jobStatus = printApis?.CON_QueryJobStatus(objId, 15000) ?: 0 // 15 second timeout
-                Log.d(TAG, "Print job status: $jobStatus (0=未连接, 1=超时, 2=打印完成, 3=缺纸, 4=异常)")
+                printApis?.CON_PageSend(objId)
+            } catch (e: Exception) {
+                // 清除打印标志
+                isPrinting = false
                 
-                if (jobStatus == 2) {
-                    Log.d(TAG, "Print job completed successfully")
-                } else if (jobStatus == 1) {
-                    Log.w(TAG, "Print job timeout, but data may have been sent")
+                // 如果发送数据时出现异常（如 Broken pipe），标记为断开并停止
+                Log.e(TAG, "Error sending page data, may be connection lost", e)
+                val isConnectionError = e.message?.contains("Broken pipe", ignoreCase = true) == true || 
+                                       e.message?.contains("IOException", ignoreCase = true) == true ||
+                                       e is java.io.IOException ||
+                                       e.message?.contains("Connection", ignoreCase = true) == true
+                if (isConnectionError) {
+                    // 标记为已断开，停止继续发送数据
+                    isDisconnected = true
+                    objId = 0
+                    Log.w(TAG, "⚠️ Connection broken during CON_PageSend, marked as disconnected")
+                    promise.reject("PRINT_ERROR", "打印过程中连接断开，请重新连接打印机后重试")
+                    return
+                } else {
+                    throw e // 重新抛出其他异常
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to query job status, assuming print was sent", e)
             }
             
-            // Send cut command if printer supports it (ESC i - full cut)
-            try {
-                val cutCommand = byteArrayOf(0x1B, 0x69) // ESC i
-                printApis?.ASCII_PrintString(objId, String(cutCommand, Charsets.ISO_8859_1), "ISO-8859-1")
-                Log.d(TAG, "Cut command sent (ESC i)")
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to send cut command, continuing anyway", e)
-            }
-            
-            Log.d(TAG, "✅ Print job sent using Demo's printPicture method with additional paper feed")
+            // 数据已发送，立即返回成功，不等待打印完成（打印机会在后台处理）
+            // 这样可以大大提升用户体验，避免长时间等待
+            isPrinting = false
             promise.resolve(true)
             return
             
@@ -1118,8 +1344,16 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                         promise.resolve(true) // Still resolve as data was sent
                     }
                     0 -> {
-                        Log.e(TAG, "Printer not connected")
-                        promise.reject("PRINT_ERROR", "打印机未连接")
+                        Log.e(TAG, "Printer not connected during print job")
+                        // 打印过程中检测到连接断开，尝试重新连接
+                        Log.w(TAG, "Connection lost during print, attempting reconnect...")
+                        val reconnected = reconnectPrinter()
+                        if (reconnected) {
+                            Log.i(TAG, "Reconnected after print failure, but print job was lost")
+                            promise.reject("PRINT_ERROR", "打印过程中连接断开，已重新连接，请重试打印")
+                        } else {
+                            promise.reject("PRINT_ERROR", "打印机未连接，请检查打印机状态")
+                        }
                     }
                     4 -> {
                         Log.e(TAG, "Print job interrupted")
@@ -1172,7 +1406,14 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
         override fun onReceive(context: Context, intent: Intent) {
             val action = intent.action
             if (BluetoothDevice.ACTION_FOUND == action) {
-                val device: BluetoothDevice? = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    // API 33+ 使用类型安全的版本
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                } else {
+                    // API < 33 使用旧方法
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                }
                 device?.let {
                     if (!foundDevices.contains(it)) {
                         foundDevices.add(it)
@@ -1185,6 +1426,89 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 }
             }
         }
+    }
+
+    /**
+     * 注册蓝牙断开连接监听器
+     */
+    private fun registerDisconnectionReceiver(deviceAddress: String) {
+        try {
+            // 先取消之前的注册（如果存在）
+            unregisterDisconnectionReceiver()
+            
+            disconnectionReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    val action = intent.action
+                    if (BluetoothDevice.ACTION_ACL_DISCONNECTED == action) {
+                        val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            // API 33+ 使用类型安全的版本
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        } else {
+                            // API < 33 使用旧方法
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        }
+                        device?.let {
+                            val address = it.address
+                            // 检查是否是当前连接的打印机
+                            if (address == deviceAddress || address == printPort.toString()) {
+                                Log.w(TAG, "⚠️ Printer disconnected: $address")
+                                // 标记为已断开
+                                isDisconnected = true
+                                // 清除连接ID
+                                objId = 0
+                                // 停止打印标志
+                                isPrinting = false
+                                
+                                // 发送断开事件到React Native
+                                val params = Arguments.createMap()
+                                params.putString("address", address)
+                                params.putString("name", it.name ?: "")
+                                sendEvent("PrinterDisconnected", params)
+                                
+                                Log.i(TAG, "Printer disconnection handled, stopped sending data")
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // 注册监听器
+            val filter = IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            reactContext.registerReceiver(disconnectionReceiver, filter)
+            Log.d(TAG, "Registered disconnection receiver for device: $deviceAddress")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to register disconnection receiver", e)
+        }
+    }
+    
+    /**
+     * 取消注册蓝牙断开连接监听器
+     */
+    private fun unregisterDisconnectionReceiver() {
+        try {
+            disconnectionReceiver?.let {
+                reactContext.unregisterReceiver(it)
+                disconnectionReceiver = null
+                Log.d(TAG, "Unregistered disconnection receiver")
+            }
+        } catch (e: IllegalArgumentException) {
+            // Receiver not registered, ignore
+            Log.d(TAG, "Disconnection receiver was not registered")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to unregister disconnection receiver", e)
+        }
+    }
+    
+    /**
+     * 检查连接状态，如果已断开则返回false
+     * 优化：只检查标志和objId，不进行状态查询（避免延迟）
+     */
+    private fun checkConnectionBeforeSend(): Boolean {
+        if (isDisconnected || objId <= 0) {
+            return false
+        }
+        return true
     }
 
     private fun sendEvent(eventName: String, params: WritableMap?) {

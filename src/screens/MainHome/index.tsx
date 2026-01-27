@@ -13,6 +13,8 @@ import {useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {UserService, UserInfo} from '../../services/UserService';
 import {AnnouncementService, NoticeItem} from '../../services/AnnouncementService';
+import {getUserInfoFromToken} from '../../utils/jwt';
+import {Storage} from '../../utils/storage';
 
 // 公告列表组件
 const AnnouncementList = () => {
@@ -117,16 +119,37 @@ const MainHome = () => {
 
   const loadUserInfo = async () => {
     try {
-      const info = await UserService.getCurrentUser();
-      setUserInfo(info);
+      // 从 token 中解析用户信息
+      const token = await Storage.getToken();
+      if (token) {
+        const info = getUserInfoFromToken(token);
+        if (info) {
+          setUserInfo(info);
+          // 同时保存到本地存储，以便后续使用
+          await Storage.setUserInfo(info);
+        } else {
+          // 如果 token 解析失败，尝试从 API 获取（降级方案）
+          console.warn('⚠️ 从 token 解析用户信息失败，尝试从 API 获取');
+          const apiInfo = await UserService.getCurrentUser();
+          setUserInfo(apiInfo);
+        }
+      } else {
+        // 如果没有 token，尝试从 API 获取
+        console.warn('⚠️ 未找到 token，尝试从 API 获取用户信息');
+        const apiInfo = await UserService.getCurrentUser();
+        setUserInfo(apiInfo);
+      }
     } catch (error) {
       console.error('加载用户信息失败:', error);
+      // 如果所有方法都失败，尝试从本地存储获取
+      const localInfo = await Storage.getUserInfo();
+      setUserInfo(localInfo);
     }
   };
 
   // 获取用户名
   const getUserName = () => {
-    return userInfo?.name || userInfo?.username || '用户';
+    return userInfo?.userName || 'admin';
   };
 
   // 获取头像文字（取用户名首字符）
