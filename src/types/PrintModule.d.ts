@@ -7,8 +7,8 @@ export interface PrintData {
   cleaningTimes: string;
   airtightness: string;
   gasBagCapacity: string;
-  samplingFlow: string;
   samplingTime: string;
+  printType?: string;
 }
 
 export interface BluetoothDevice {

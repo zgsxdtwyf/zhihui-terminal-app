@@ -145,6 +145,8 @@ export interface DeviceConfigSetting {
   pressure_threshold?: number; // 气密性检测-目标负压阈值 (默认13kPa)
   pressure_time_interval?: number; // 气密性检测-保压时间 (分钟，默认1分钟)
   pressure_verification?: number; // 气密性检测-允许压降阈值 (默认0.16kPa)
+  intervalHoursList?: number[]; // 间隔时间列表 [2,4,8]
+  executionCountList?: number[]; // 执行次数列表 [1,2,3,4]
 }
 
 export interface TerminalListResponse {

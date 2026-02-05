@@ -11,6 +11,8 @@ import StockInScreen from '../screens/StockIn';
 import PrintScreen from '../screens/Print';
 import AnnouncementScreen from '../screens/Announcement';
 import AnnouncementDetailScreen from '../screens/AnnouncementDetail';
+import TaskManagementScreen from '../screens/TaskManagement';
+import TaskSettingsScreen from '../screens/TaskSettings';
 import {ApparatusConsumingItem} from '../services/TerminalService';
 
 // Keep old screens accessible if needed, or remove them
@@ -36,6 +38,11 @@ export type TRootStackParamList = {
   AnnouncementDetail: {
     noticeId: string;
   };
+  TaskManagement: undefined;
+  TaskSettings: {
+    deviceCodes: string[];
+    deviceDataList?: ApparatusConsumingItem[];
+  };
 };
 
 const Stack = createNativeStackNavigator<TRootStackParamList>();
@@ -55,6 +62,8 @@ const AppNavigator = () => {
         <Stack.Screen name="Print" component={PrintScreen} />
         <Stack.Screen name="Announcement" component={AnnouncementScreen} />
         <Stack.Screen name="AnnouncementDetail" component={AnnouncementDetailScreen} />
+        <Stack.Screen name="TaskManagement" component={TaskManagementScreen} />
+        <Stack.Screen name="TaskSettings" component={TaskSettingsScreen} />
       </Stack.Navigator>
     </GestureHandlerRootView>
   );

@@ -307,7 +307,6 @@ const PrintScreen = () => {
         cleaningTimes,
         airtightness,
         gasBagCapacity,
-        samplingFlow,
         samplingTime,
         printType: 'label', // 使用标签格式打印
       };
@@ -334,7 +333,6 @@ const PrintScreen = () => {
   let cleaningTimes = '-';
   let airtightness = '-';
   let gasBagCapacity = '-';
-  let samplingFlow = '-';
   let samplingTime = '-';
 
   if (recordData) {
@@ -394,16 +392,12 @@ const PrintScreen = () => {
       airtightness = '不合格';
     }
 
-    // 气袋容量：从 collectData 的 specifications 获取
-    gasBagCapacity = collectDataObj.specifications || '10L';
-    if (gasBagCapacity && !gasBagCapacity.includes('L')) {
+    // 气袋容量：从 collectData 的 specifications 获取（可能为数字或字符串）
+    const spec = collectDataObj.specifications;
+    gasBagCapacity =
+      spec != null && spec !== '' ? String(spec) : '10L';
+    if (gasBagCapacity && typeof gasBagCapacity === 'string' && !gasBagCapacity.includes('L')) {
       gasBagCapacity = `${gasBagCapacity}L`;
-    }
-
-    // 采样流量：从 collectData 的 traffic 获取
-    samplingFlow = collectDataObj.traffic || '-';
-    if (samplingFlow !== '-' && !samplingFlow.includes('/')) {
-      samplingFlow = `${samplingFlow}L/min`;
     }
 
     // 格式化日期时间：从 collectEndTime 获取
@@ -485,10 +479,6 @@ const PrintScreen = () => {
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>气袋容量:</Text>
               <Text style={styles.infoValue}>{gasBagCapacity}</Text>
-            </View>
-            <View style={styles.infoRow}>
-              <Text style={styles.infoLabel}>采样流量:</Text>
-              <Text style={styles.infoValue}>{samplingFlow}</Text>
             </View>
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>采样时间:</Text>

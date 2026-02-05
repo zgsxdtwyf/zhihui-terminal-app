@@ -62,7 +62,7 @@ const DataScreen = () => {
             name: item.apparatusName || item.apparatusCode || '',
           })),
         ];
-        
+
         // 如果路由参数中有 apparatusFactoryCode，且不在列表中，则添加
         const routeParams = route.params || {};
         if (routeParams.apparatusFactoryCode) {
@@ -75,9 +75,9 @@ const DataScreen = () => {
             });
           }
         }
-        
+
         setTerminalList(terminals);
-        
+
         // 如果路由参数中有 apparatusFactoryCode，设置选中项
         if (routeParams.apparatusFactoryCode) {
           setSelectedTerminal(routeParams.apparatusFactoryCode);
@@ -104,7 +104,7 @@ const DataScreen = () => {
       // 终端筛选逻辑
       const routeParams = route.params || {};
       const trimmedTerminal = selectedTerminal.trim();
-      
+
       // 如果用户手动输入了终端号（不为空），使用输入的终端号
       if (trimmedTerminal !== '') {
         params.apparatusFactoryCode = trimmedTerminal;
@@ -114,7 +114,7 @@ const DataScreen = () => {
       }
       // 如果用户手动清空了输入框（trimmedTerminal === '' 且 isTerminalManuallyChanged === true），
       // 不传递 apparatusFactoryCode，查询所有终端
-      
+
       console.log('🔍 [终端筛选] 筛选逻辑:', {
         selectedTerminal,
         trimmedTerminal,
@@ -222,14 +222,14 @@ const DataScreen = () => {
       // 处理格式：2025-12-05 12:08:00 或 2025-12-05 12:08
       const [datePart, timePart] = dateTimeStr.split(' ');
       if (!datePart) return '-';
-      
+
       const [year, month, day] = datePart.split('-');
       if (!year || !month || !day) return dateTimeStr;
-      
+
       // 移除前导零
       const dayNum = parseInt(day, 10);
       const timeStr = timePart ? timePart.substring(0, 5) : ''; // 只取 HH:mm
-      
+
       return `${year}/${month}/${dayNum}${timeStr ? ' ' + timeStr : ''}`;
     } catch (e) {
       return dateTimeStr;
@@ -295,17 +295,14 @@ const DataScreen = () => {
   };
 
   const renderItem = ({item, index}: {item: CollectionRecordItem; index: number}) => {
-    // 解析 collectData 获取气袋容量和采样流量
+    // 解析 collectData 获取气袋容量
     let gasBagCapacity = '-';
-    let samplingFlow = '-';
-    
+
     if (item.collectData) {
       try {
         const collectDataObj = JSON.parse(item.collectData);
         // 气袋容量可能来自 specifications 字段
         gasBagCapacity = collectDataObj.specifications || collectDataObj.gasBagCapacity || '-';
-        // 采样流量可能来自 traffic 字段
-        samplingFlow = collectDataObj.traffic || collectDataObj.samplingFlow || '-';
       } catch (e) {
         console.warn('解析 collectData 失败:', e);
       }
@@ -332,9 +329,6 @@ const DataScreen = () => {
         </View>
         <View style={[styles.cell, styles.col3]}>
           <Text style={styles.cellText}>{gasBagCapacity}</Text>
-        </View>
-        <View style={[styles.cell, styles.col4]}>
-          <Text style={styles.cellText}>{samplingFlow}</Text>
         </View>
         <View style={[styles.cell, styles.col5]}>
           <Text style={styles.cellText}>{collectionTime}</Text>
@@ -522,9 +516,6 @@ const DataScreen = () => {
         </View>
         <View style={[styles.headerCell, styles.col3]}>
           <Text style={styles.headerCellText} numberOfLines={2}>气袋容量</Text>
-        </View>
-        <View style={[styles.headerCell, styles.col4]}>
-          <Text style={styles.headerCellText} numberOfLines={2}>采样流量</Text>
         </View>
         <View style={[styles.headerCell, styles.col5]}>
           <Text style={styles.headerCellText} numberOfLines={2}>采气时间</Text>
@@ -821,11 +812,10 @@ const styles = StyleSheet.create({
     color: '#1D2129',
     textAlign: 'left',
   },
-  col1: { flex: 1.1, paddingLeft: 8, paddingRight: 4 },
-  col2: { flex: 1.8, paddingLeft: 4, paddingRight: 4 },
-  col3: { flex: 1.3, paddingLeft: 4, paddingRight: 4 },
-  col4: { flex: 1, paddingLeft: 4, paddingRight: 4 },
-  col5: { flex: 1.2, paddingLeft: 4, paddingRight: 4 },
+  col1: { flex: 1.4, paddingLeft: 8, paddingRight: 4 },
+  col2: { flex: 2.1, paddingLeft: 4, paddingRight: 4 },
+  col3: { flex: 1.6, paddingLeft: 4, paddingRight: 4 },
+  col5: { flex: 1.5, paddingLeft: 4, paddingRight: 4 },
   col6: { flex: 0.6, paddingLeft: 4, paddingRight: 4, alignItems: 'center' },
   actionContainer: {
     flexDirection: 'row',

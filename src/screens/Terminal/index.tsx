@@ -26,6 +26,45 @@ const TerminalScreen = () => {
   const [total, setTotal] = useState(0);
   const [searchCode, setSearchCode] = useState('');
   const [returning, setReturning] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // 全选状态
+  const isAllSelected = data.length > 0 && selectedIds.size === data.length;
+
+  // 切换单个选择
+  const toggleSelection = (id: string) => {
+    const newSet = new Set(selectedIds);
+    if (newSet.has(id)) {
+      newSet.delete(id);
+    } else {
+      newSet.add(id);
+    }
+    setSelectedIds(newSet);
+  };
+
+  // 切换全选
+  const toggleSelectAll = () => {
+    if (isAllSelected) {
+      setSelectedIds(new Set());
+    } else {
+      const allIds = new Set(data.map(item => item.id));
+      setSelectedIds(allIds);
+    }
+  };
+
+  // 自定义复选框组件
+  const Checkbox = ({checked, onPress, disabled = false}: {checked: boolean; onPress: () => void; disabled?: boolean}) => (
+    <TouchableOpacity
+      onPress={onPress}
+      disabled={disabled}
+      style={[
+        styles.checkbox,
+        checked && styles.checkboxChecked,
+        disabled && styles.checkboxDisabled,
+      ]}>
+      {checked && <Text style={styles.checkmark}>✓</Text>}
+    </TouchableOpacity>
+  );
 
   const fetchData = useCallback(async (isRefresh = false) => {
     try {
@@ -49,6 +88,8 @@ const TerminalScreen = () => {
       if (response.code === 200) {
         setData(response.rows || []);
         setTotal(response.total || 0);
+        // 刷新数据时重置选择
+        setSelectedIds(new Set());
       } else {
         Alert.alert('错误', response.msg || '获取数据失败');
       }
@@ -138,6 +179,12 @@ const TerminalScreen = () => {
           styles.row,
           {backgroundColor: index % 2 === 0 ? '#F9FAFB' : '#F2F3F5'},
         ]}>
+        <View style={[styles.cell, styles.colCheck]}>
+          <Checkbox
+            checked={selectedIds.has(item.id)}
+            onPress={() => toggleSelection(item.id)}
+          />
+        </View>
         <View style={[styles.cell, styles.col1]}>
           <Text style={styles.cellText}>{terminalNo}</Text>
         </View>
@@ -201,11 +248,47 @@ const TerminalScreen = () => {
             disabled={loading}>
             <Text style={styles.buttonText}>查询</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.actionButtonBlue}
+            onPress={() => {
+              if (selectedIds.size === 0) {
+                Alert.alert('提示', '请先选择设备');
+                return;
+              }
+              
+              // 获取选中的设备编号和完整数据
+              const selectedCodes: string[] = [];
+              const selectedDevices: ApparatusConsumingItem[] = [];
+              
+              data.forEach(item => {
+                if (selectedIds.has(item.id)) {
+                  selectedDevices.push(item);
+                  const apparatus = item.limsApparatusVo || {};
+                  const code = apparatus.apparatusFactoryCode || apparatus.apparatusCode || '';
+                  if (code) {
+                    selectedCodes.push(code);
+                  }
+                }
+              });
+
+              navigation.navigate('TaskSettings', {
+                deviceCodes: selectedCodes,
+                deviceDataList: selectedDevices,
+              });
+            }}>
+            <Text style={styles.buttonText}>定时任务下发</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
       {/* Table Header */}
       <View style={styles.tableHeader}>
+        <TouchableOpacity
+          style={[styles.headerCell, styles.colCheck]}
+          onPress={toggleSelectAll}
+          activeOpacity={0.7}>
+          <Text style={[styles.headerCellText, {color: isAllSelected ? '#165DFF' : '#1D2129'}]}>全选</Text>
+        </TouchableOpacity>
         <View style={[styles.headerCell, styles.col1]}>
           <Text style={styles.headerCellText}>终端号</Text>
         </View>
@@ -352,15 +435,25 @@ const styles = StyleSheet.create({
   },
   buttonRow: {
     flexDirection: 'row',
+    gap: 8,
   },
   queryButton: {
     flex: 1,
+    paddingHorizontal: 16,
     height: 32,
     backgroundColor: '#9CA3AF',
     borderRadius: 4,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
+  },
+  actionButtonBlue: {
+    flex: 1,
+    paddingHorizontal: 16,
+    height: 32,
+    backgroundColor: '#165DFF',
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   buttonMargin: {
     marginRight: 8,
@@ -427,10 +520,10 @@ const styles = StyleSheet.create({
     color: '#1D2129',
     textAlign: 'left',
   },
-  // Column widths - 表头和数据行必须使用完全相同的列宽设置
-  col1: { flex: 1.2, paddingLeft: 12, paddingRight: 8 },
-  col2: { flex: 1.2, paddingLeft: 8, paddingRight: 8 },
-  col3: { flex: 1, paddingLeft: 8, paddingRight: 8 },
+  colCheck: { flex: 0.8, paddingLeft: 8, paddingRight: 4, alignItems: 'center' },
+  col1: { flex: 1.2, paddingLeft: 4, paddingRight: 4 },
+  col2: { flex: 1.2, paddingLeft: 4, paddingRight: 4 },
+  col3: { flex: 1, paddingLeft: 4, paddingRight: 4 },
   col4: { flex: 2.2, paddingLeft: 4, paddingRight: 4 },
 
   actionContainer: {
@@ -535,6 +628,30 @@ const styles = StyleSheet.create({
       fontSize: 14,
       color: '#1D2129',
       fontWeight: '500',
+  },
+  // 复选框
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderWidth: 1,
+    borderColor: '#3B82F6', // 蓝色边框
+    borderRadius: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+  },
+  checkboxChecked: {
+    backgroundColor: '#3B82F6',
+  },
+  checkboxDisabled: {
+    borderColor: '#C9CDD4',
+    backgroundColor: '#F2F3F5',
+  },
+  checkmark: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: 'bold',
+    marginTop: -2,
   },
 });
 

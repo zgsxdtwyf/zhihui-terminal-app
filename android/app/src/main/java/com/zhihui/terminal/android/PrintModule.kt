@@ -964,7 +964,6 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 val cleaningTimes = data.getString("cleaningTimes") ?: "-"
                 val airtightness = data.getString("airtightness") ?: "-"
                 val gasBagCapacity = data.getString("gasBagCapacity") ?: "-"
-                val samplingFlow = data.getString("samplingFlow") ?: "-"
                 val samplingTime = data.getString("samplingTime") ?: "-"
                 
                 // Format print content - only data, no title, no section headers
@@ -979,7 +978,6 @@ class PrintModule(private val reactContext: ReactApplicationContext) : ReactCont
                 content.append("  清洗次数: $cleaningTimes\r\n")
                 content.append("  气密性: $airtightness\r\n")
                 content.append("  气袋容量: $gasBagCapacity\r\n")
-                content.append("  采样流量: $samplingFlow\r\n")
                 content.append("  采样时间: $samplingTime\r\n")                      
             }
             

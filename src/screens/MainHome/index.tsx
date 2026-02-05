@@ -8,6 +8,7 @@ import {
   SafeAreaView,
   StatusBar,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import {useNavigation} from '@react-navigation/native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
@@ -185,11 +186,16 @@ const MainHome = () => {
       icon: '📷',
       route: 'StockDetail',
     },
-    // {
-    //   title: '设备详情',
-    //   icon: '🖥️',
-    //   route: 'DeviceDetail',
-    // },
+    {
+      title: '任务管理',
+      icon: '📋',
+      route: 'TaskManagement',
+    },
+    {
+      title: 'AI助手',
+      icon: '🤖',
+      route: 'AI_Assistance',
+    },
   ];
 
   return (
@@ -214,7 +220,15 @@ const MainHome = () => {
               key={index}
               style={styles.card}
               activeOpacity={0.8}
-              onPress={() => item.route && navigation.navigate(item.route)}>
+              onPress={() => {
+                if (item.route === 'AI_Assistance') {
+                  Alert.alert('提示', '敬请期待');
+                  return;
+                }
+                if (item.route) {
+                  navigation.navigate(item.route);
+                }
+              }}>
               {item.hasArrow && (
                 <View style={styles.cardArrow}>
                   <Text style={styles.arrowIcon}>↗</Text>
