@@ -192,6 +192,12 @@ const MainHome = () => {
       route: 'TaskManagement',
     },
     {
+      title: '蓝牙仪器',
+      icon: '🔬',
+      route: 'InstrumentBLE',
+      hasArrow: true,
+    },
+    {
       title: 'AI助手',
       icon: '🤖',
       route: 'AI_Assistance',
@@ -226,7 +232,7 @@ const MainHome = () => {
                   return;
                 }
                 if (item.route) {
-                  navigation.navigate(item.route);
+                  navigation.navigate(item.route as any);
                 }
               }}>
               {item.hasArrow && (

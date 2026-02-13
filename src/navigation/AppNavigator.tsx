@@ -13,6 +13,7 @@ import AnnouncementScreen from '../screens/Announcement';
 import AnnouncementDetailScreen from '../screens/AnnouncementDetail';
 import TaskManagementScreen from '../screens/TaskManagement';
 import TaskSettingsScreen from '../screens/TaskSettings';
+import InstrumentBLEScreen from '../screens/InstrumentBLE';
 import {ApparatusConsumingItem} from '../services/TerminalService';
 
 // Keep old screens accessible if needed, or remove them
@@ -43,6 +44,7 @@ export type TRootStackParamList = {
     deviceCodes: string[];
     deviceDataList?: ApparatusConsumingItem[];
   };
+  InstrumentBLE: undefined;
 };
 
 const Stack = createNativeStackNavigator<TRootStackParamList>();
@@ -64,6 +66,7 @@ const AppNavigator = () => {
         <Stack.Screen name="AnnouncementDetail" component={AnnouncementDetailScreen} />
         <Stack.Screen name="TaskManagement" component={TaskManagementScreen} />
         <Stack.Screen name="TaskSettings" component={TaskSettingsScreen} />
+        <Stack.Screen name="InstrumentBLE" component={InstrumentBLEScreen} />
       </Stack.Navigator>
     </GestureHandlerRootView>
   );
